@@ -671,6 +671,8 @@ a.round:hover {
   margin: 0;
   padding: 0;
   list-style: none;
+  /* Only seen in print, but has to be loaded before that */
+  background: url('/img/platter.svg') 0 0 / 0 no-repeat;
 }
 .days li {
   display: grid;
@@ -888,36 +890,63 @@ nav svg {
     break-inside: avoid;
   }
 
-  .week {
-    text-align: left;
+  main:has(.days) {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 37mm 34mm 40mm;
+    text-align: center;
   }
-  .days li {
-    grid-template-columns: 45mm 1fr;
-    align-content: center;
-    min-height: 30mm;
-    font-size: 18pt;
-  }
-  .days li:is(.today, :has(+ .today)) {
-    border-color: var(--line);
-  }
-  .days .today {
+  main:has(.days)::before {
+    position: absolute;
+    inset: 14mm;
     margin: 0;
-    padding-inline: 0;
-    border-radius: 0;
+    border: 0;
+    background: url('/img/platter.svg') center / contain no-repeat;
+    print-color-adjust: exact;
+  }
+  .week {
+    justify-content: center;
+    margin-bottom: 7mm;
+  }
+  .week h1 {
+    padding: 0;
+    font-size: 34pt;
+  }
+  .week .help {
+    font-size: 14pt;
+  }
+  .days {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    font-size: var(--print-size);
+    line-height: 1.25;
+  }
+  .days :is(li, .today) {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: 0;
     background: none;
   }
-  .days li:last-child {
-    border: 0;
+  .days strong {
+    display: block;
+    color: var(--cobalt);
+    font-size: 12pt;
   }
   .days p {
-    padding: 1mm 0;
+    padding: 0;
   }
   .days p a {
     text-decoration: none;
   }
   .days .help {
     display: inline;
-    margin-left: 3mm;
+    margin-left: 2.5mm;
+    font-size: max(9pt, 0.55em);
   }
 
   .items .done,

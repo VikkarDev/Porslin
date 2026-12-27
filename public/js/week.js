@@ -19,6 +19,15 @@ const dates = (monday) => show({ day: 'numeric', month: 'long' }).formatRange(Da
 const weekName = (monday) => fill(t.weekNumber, { n: weekNumber(monday) });
 const load = async (monday) => (await api('GET', `week?from=${monday}`)).meals;
 
+// The biggest text that keeps the week on one printed page.
+// At 22 pt a line has room for 35 letters and the page for 14 lines.
+export function printSize(dishes) {
+  const fits = (size) => dishes.reduce((lines, dish) => lines + Math.ceil((dish.length * size) / (35 * 22)), 0) * size <= 14 * 22;
+  let size = 22;
+  while (size > 8 && !fits(size)) size -= 1;
+  return size;
+}
+
 async function weekPage(main, day) {
   async function draw() {
     const monday = mondayOf(day || today());
@@ -31,6 +40,8 @@ async function weekPage(main, day) {
   function paint(monday, meals) {
     if (main.isConnected) document.title = `${weekName(monday)} – Porslin`;
     const arrow = (days, name, label) => h('a', { class: `button round ${name}`, href: `#week/${addDays(monday, days)}`, 'aria-label': label });
+    const days = h('ul', { class: 'days' }, [0, 1, 2, 3, 4, 5, 6].map((n) => dayRow(addDays(monday, n), meals)));
+    days.style.setProperty('--print-size', `${printSize(meals.map(({ name }) => name))}pt`);
     main.replaceChildren(
       h(
         'div',
@@ -39,7 +50,7 @@ async function weekPage(main, day) {
         h('div', {}, h('h1', {}, weekName(monday)), h('p', { class: 'help' }, dates(monday))),
         arrow(7, 'next', t.nextWeek),
       ),
-      h('ul', { class: 'days' }, [0, 1, 2, 3, 4, 5, 6].map((n) => dayRow(addDays(monday, n), meals))),
+      days,
       ...(meals.some(({ recipe }) => recipe) ? [h('a', { class: 'button main wide', href: `#week/${monday}/list` }, t.weekToList)] : []),
       printButton(),
     );

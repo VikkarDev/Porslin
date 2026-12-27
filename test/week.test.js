@@ -3,6 +3,10 @@ import { test } from 'node:test';
 import { addDays, mondayOf, today, weekNumber } from '../public/js/dates.js';
 import { family, fresh } from './helpers.js';
 
+// Just enough browser to load the page's code
+globalThis.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
+const { printSize } = await import('../public/js/week.js');
+
 const MONDAY = '2027-01-04';
 const plan = async (who, from = MONDAY) => (await who('GET', `week?from=${from}`)).meals.map(({ day, meal, name }) => [day, meal, name]);
 
@@ -49,6 +53,15 @@ test('the plan is checked', async (t) => {
   assert.equal((await admin('GET', "week?from=2027-01-04'")).error, 'bad_request');
   assert.deepEqual(await plan(admin), []);
   assert.equal((await browser()('GET', `week?from=${MONDAY}`)).error, 'login_needed');
+});
+
+test('the printed week gets smaller text when it is full', () => {
+  const dishes = (count, length) => Array(count).fill('x'.repeat(length));
+  assert.equal(printSize([]), 22);
+  assert.equal(printSize(dishes(7, 40)), 22);
+  assert.equal(printSize(dishes(14, 20)), 22);
+  assert.equal(printSize(dishes(14, 56)), 13);
+  assert.ok(printSize(dishes(14, 120)) >= 8);
 });
 
 test('weeks start on Monday and have the right number', () => {
