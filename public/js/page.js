@@ -1,0 +1,182 @@
+// Shared by all pages
+
+export let language = 'en';
+// Texts for the current language, English where something is missing
+export let t;
+let english;
+
+async function loadTexts(code) {
+  const response = await fetch(`/languages/${code}.json`).catch(() => null);
+  if (!response?.ok) throw new Error('network');
+  return response.json();
+}
+
+export async function setLanguage(next) {
+  english ??= await loadTexts('en');
+  const own = next === 'en' ? english : await loadTexts(next);
+  t = { ...english, ...own };
+  for (const group of ['errors', 'sections']) t[group] = { ...english[group], ...own[group] };
+  language = next;
+  localStorage.setItem('language', next);
+}
+
+export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all);
+
+export const count = (forms, n) => fill(forms[new Intl.PluralRules(language).select(n)] ?? forms.other, { n });
+
+// Children are always added as text, never HTML
+export function h(tag, props = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (name.startsWith('on')) element.addEventListener(name.slice(2), value);
+    else if (value === true) element.setAttribute(name, '');
+    else if (value !== false && value !== undefined) element.setAttribute(name, value);
+  }
+  element.append(...children.flat().filter((child) => child !== null && child !== undefined));
+  return element;
+}
+
+export const errorText = (error) => t.errors[error.message] ?? t.errors.other;
+
+export async function api(method, path, body = {}) {
+  const photo = body instanceof Blob;
+  let answer;
+  try {
+    const response = await fetch(`/api/${path}`, {
+      method,
+      headers: method === 'POST' ? { 'content-type': photo ? body.type : 'application/json' } : {},
+      body: method === 'POST' ? (photo ? body : JSON.stringify(body)) : undefined,
+      // Only for requests that are safe to repeat
+      signal: method === 'GET' || path.endsWith('/changes') ? AbortSignal.timeout(10_000) : undefined,
+    });
+    // Not JSON: a proxy error or a wifi login page
+    answer = await response.json();
+  } catch {
+    throw new Error('network');
+  }
+  if (answer.error === 'login_needed') {
+    window.dispatchEvent(new Event('loggedout'));
+    say(t.errors.login_needed);
+  }
+  if (answer.error) throw new Error(answer.error);
+  return answer;
+}
+
+export const notice = h('p', { class: 'notice', role: 'status' });
+let noticeTimer;
+export function say(text, undo) {
+  notice.replaceChildren(...(text ? [h('span', {}, text)] : []));
+  if (undo) {
+    const onclick = () => {
+      say('');
+      undo();
+    };
+    notice.append(h('button', { onclick }, t.undo));
+  }
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => notice.replaceChildren(), undo ? 10_000 : 6000);
+}
+
+let fieldNumber = 0;
+export function field(label, name, props = {}, help) {
+  const id = `field${++fieldNumber}`;
+  return h(
+    'div',
+    { class: 'field' },
+    h('label', { for: id }, label),
+    h(props.rows ? 'textarea' : 'input', {
+      id,
+      name,
+      required: true,
+      autocapitalize: 'none',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      'aria-describedby': help && `${id}help`,
+      ...props,
+    }),
+    help ? h('p', { class: 'help', id: `${id}help` }, help) : null,
+  );
+}
+
+export function form(fields, button, send, extra) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const submit = h('button', { class: 'main' }, button);
+  return h(
+    'form',
+    {
+      async onsubmit(event) {
+        event.preventDefault();
+        if (submit.disabled) return;
+        submit.disabled = true;
+        error.textContent = '';
+        try {
+          await send(Object.fromEntries(new FormData(event.target)), event.target);
+        } catch (problem) {
+          error.textContent = errorText(problem);
+        }
+        submit.disabled = false;
+      },
+    },
+    fields,
+    error,
+    h('div', { class: 'buttons' }, submit, extra),
+  );
+}
+
+export const tick = (props) => h('input', { type: 'checkbox', ...props });
+
+// "4 portions" with buttons for fewer and more
+export function portionsRow(texts, portions, onchange) {
+  const shown = h('span', { 'aria-live': 'polite' }, count(texts, portions));
+  const step = (label, sign, change) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'round',
+        'aria-label': label,
+        onclick() {
+          portions = Math.min(100, Math.max(1, portions + change));
+          shown.textContent = count(texts, portions);
+          onchange(portions);
+        },
+      },
+      sign,
+    );
+  return h('div', { class: 'portions' }, shown, h('span', { class: 'buttons' }, step(t.fewerPortions, '−', -1), step(t.morePortions, '+', 1)));
+}
+
+export const printButton = () => h('button', { class: 'wide', onclick: () => window.print() }, t.print);
+
+export function picker(label, props, options, chosen) {
+  const id = props.id ?? `field${++fieldNumber}`;
+  return h(
+    'div',
+    { class: 'field' },
+    h('label', { for: id }, label),
+    h('select', { ...props, id }, options.map(({ value, name, lang }) => h('option', { value, lang, selected: value === chosen }, name))),
+  );
+}
+
+// replace() so "back" doesn't return to the form
+export function leaveTo(page, message) {
+  if (message) window.addEventListener('hashchange', () => say(message), { once: true });
+  location.replace(`#${page}`);
+}
+
+export function confirmSection(label, question, action) {
+  const section = h('section');
+  const closed = () => section.replaceChildren(h('button', { class: 'wide', onclick: ask }, label));
+  const cancel = () => {
+    closed();
+    section.querySelector('button').focus();
+  };
+  const ask = () => {
+    section.replaceChildren(
+      form([h('p', {}, question)], label, action, h('button', { type: 'button', class: 'quiet', onclick: cancel }, t.cancel)),
+    );
+    section.querySelector('.quiet').focus();
+  };
+  closed();
+  return section;
+}

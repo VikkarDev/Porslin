@@ -1,0 +1,28 @@
+services:
+  porslin:
+    build: .
+    image: porslin:0.1.0
+    container_name: porslin
+    restart: unless-stopped
+    # The user that owns the data folder
+    user: ${PUID:-1000}:${PGID:-1000}
+    ports:
+      - 3210:3210
+    environment:
+      IP_HEADER: ${IP_HEADER:-}
+      PASSWORD_MIN: ${PASSWORD_MIN:-12}
+    volumes:
+      - ./data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"

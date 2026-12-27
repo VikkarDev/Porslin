@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { family, fresh } from './helpers.js';
+
+// Just enough browser for page.js and offline.js
+globalThis.document = { createElement: () => ({ setAttribute() {}, append() {}, replaceChildren() {} }) };
+globalThis.window = new EventTarget();
+const phoneStorage = () => {
+  const values = {};
+  const methods = {
+    getItem: (key) => values[key] ?? null,
+    setItem: (key, value) => (values[key] = String(value)),
+    removeItem: (key) => delete values[key],
+  };
+  for (const [name, value] of Object.entries(methods)) Object.defineProperty(values, name, { value });
+  return values;
+};
+
+const { setOwner, addChanges, listNow, sync, syncAll, isWaiting, showKept, forget } = await import('../public/js/offline.js');
+const { setLanguage } = await import('../public/js/page.js');
+const realFetch = globalThis.fetch;
+
+// 'one way': the server gets the request but the answer is lost
+async function phone(site, person) {
+  const state = { signal: 'good', asked: 0 };
+  let cookie = '';
+  globalThis.localStorage = phoneStorage();
+  globalThis.fetch = async (path, options = {}) => {
+    if (!String(path).startsWith('/')) return realFetch(path, options);
+    state.asked += 1;
+    if (state.signal === 'none') throw new TypeError('no signal');
+    const response = await realFetch(site.base + path, { ...options, headers: { ...options.headers, cookie } });
+    cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+    if (state.signal === 'one way') throw new TypeError('lost');
+    return state.signal === 'tunnel error' ? new Response('<h1>502</h1>', { status: 502 }) : response;
+  };
+  const login = await fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: person, password: 'first password' }) });
+  assert.equal(login.status, 200);
+  await setLanguage('en');
+  setOwner({ id: (await (await fetch('/api/me')).json()).user.id });
+  return state;
+}
+
+const ID = (n) => `item-number-${n}`;
+const texts = (list) => list.items.map(({ text, done }) => (done ? `(${text})` : text)).sort();
+
+async function shared(t) {
+  const site = await fresh(t);
+  t.after(() => (globalThis.fetch = realFetch));
+  const people = await family(site, 'Kim', 'Alex');
+  const { id } = await people.Alex('POST', 'lists', { name: 'Vecka', members: [people.Kim.id] });
+  const send = (...changes) => people.Alex('POST', `lists/${id}/changes`, { changes });
+  await send({ do: 'add', id: ID(1), text: 'mjölk' }, { do: 'add', id: ID(2), text: 'ägg' });
+  return { site, id, send, ...people, state: await phone(site, 'Kim') };
+}
+
+test('changes made without signal are kept, and both people’s changes survive', async (t) => {
+  const { id, send, Alex, state } = await shared(t);
+  await sync(id);
+  for (const signal of ['none', 'tunnel error']) {
+    state.signal = signal;
+    await assert.rejects(sync(id), { message: 'network' });
+  }
+  state.signal = 'none';
+  addChanges(id, [{ do: 'done', id: ID(1), done: true }, { do: 'add', id: ID(3), text: 'bröd' }]);
+  addChanges(id, [{ do: 'remove', id: ID(2) }]);
+  assert.deepEqual(texts(listNow(id)), ['(mjölk)', 'bröd']);
+  await assert.rejects(sync(id), { message: 'network' });
+  assert.equal(isWaiting(id), true);
+
+  await send({ do: 'add', id: ID(4), text: 'ost' });
+  state.signal = 'good';
+  assert.equal(await syncAll(), null);
+  assert.equal(isWaiting(id), false);
+  assert.deepEqual(texts(listNow(id)), ['(mjölk)', 'bröd', 'ost']);
+  assert.deepEqual(texts(await Alex('GET', `lists/${id}`)), ['(mjölk)', 'bröd', 'ost']);
+});
+
+test('a removed item can be put back the way it was', async (t) => {
+  const { id, Alex, state } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'section', id: ID(1), section: 'frozen' }, { do: 'done', id: ID(1), done: true }]);
+  await sync(id);
+  const milk = listNow(id).items.find((item) => item.id === ID(1));
+  state.signal = 'none';
+  addChanges(id, [{ do: 'remove', id: ID(1) }]);
+  addChanges(id, [{ do: 'add', ...milk }]);
+  assert.deepEqual(listNow(id).items.find((item) => item.id === ID(1)), milk);
+  state.signal = 'one way';
+  await assert.rejects(sync(id), { message: 'network' });
+  state.signal = 'good';
+  await sync(id);
+  const { items } = await Alex('GET', `lists/${id}`);
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.find((item) => item.id === ID(1)), { id: ID(1), text: 'mjölk', section: 'frozen', done: true });
+});
+
+test('an answer that gets lost doesn’t add things twice', async (t) => {
+  const { id, Alex, state } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'add', id: ID(3), text: 'bröd' }]);
+  state.signal = 'one way';
+  await assert.rejects(sync(id), { message: 'network' });
+  state.signal = 'good';
+  await sync(id);
+  assert.deepEqual(texts(await Alex('GET', `lists/${id}`)), ['bröd', 'mjölk', 'ägg']);
+});
+
+test('changes made while others are being sent are sent too', async (t) => {
+  const { id, Alex, state } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'done', id: ID(1), done: true }]);
+  const sending = sync(id);
+  addChanges(id, [{ do: 'done', id: ID(1), done: false }, { do: 'done', id: ID(2), done: true }]);
+  assert.equal(sync(id), sending);
+  await sending;
+  assert.deepEqual(texts(await Alex('GET', `lists/${id}`)), ['(ägg)', 'mjölk']);
+  const before = state.asked;
+  await sync(id);
+  assert.equal(state.asked, before + 1);
+});
+
+test('one change the server refuses doesn’t take the others with it', async (t) => {
+  const { id, Alex } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'done', id: ID(1), done: true }, { do: 'text', id: ID(2), text: 'x'.repeat(201) }, { do: 'add', id: ID(3), text: 'bröd' }]);
+  await assert.rejects(sync(id), { message: 'bad_item' });
+  assert.equal(isWaiting(id), false);
+  assert.deepEqual(texts(await Alex('GET', `lists/${id}`)), ['(mjölk)', 'bröd', 'ägg']);
+});
+
+test('more changes than fit in one message are all sent', async (t) => {
+  const { id, Alex } = await shared(t);
+  addChanges(id, Array.from({ length: 250 }, (_, n) => ({ do: 'add', id: ID(100 + n), text: `sak ${n}` })));
+  await sync(id);
+  assert.equal((await Alex('GET', `lists/${id}`)).items.length, 252);
+});
+
+test('a list that isn’t shared any more disappears from the phone', async (t) => {
+  const { id, Alex, state } = await shared(t);
+  await sync(id);
+  state.signal = 'none';
+  addChanges(id, [{ do: 'add', id: ID(3), text: 'bröd' }]);
+  await Alex('POST', `lists/${id}`, { name: 'Vecka', members: [] });
+  state.signal = 'good';
+  assert.equal((await syncAll()).message, 'list_gone');
+  assert.equal(listNow(id), null);
+  assert.equal(isWaiting(id), false);
+});
+
+test('an expired login keeps the changes for that person, and nobody else sees them', async (t) => {
+  const { site, id, Kim, Alex } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'add', id: ID(3), text: 'bröd' }]);
+  await site.admin('POST', `users/${Kim.id}/password`, { password: 'first password' });
+  await assert.rejects(sync(id), { message: 'login_needed' });
+  // Same as loggedOut() in app.js
+  forget((key) => key !== 'waiting');
+  setOwner({ id: Alex.id });
+  assert.equal(listNow(id), null);
+  assert.equal(isWaiting(id), false);
+
+  const storage = globalThis.localStorage;
+  await phone(site, 'Kim');
+  globalThis.localStorage = storage;
+  await sync(id);
+  assert.deepEqual(texts(await Alex('GET', `lists/${id}`)), ['bröd', 'mjölk', 'ägg']);
+});
+
+test('the week shows the kept copy first, then the new one', async (t) => {
+  const { Alex, state } = await shared(t);
+  const shown = [];
+  const show = () => showKept('week', 'week?from=2027-01-04', ({ meals }) => shown.push(meals.map(({ name }) => name).join()));
+  state.signal = 'none';
+  await assert.rejects(show(), { message: 'network' });
+  state.signal = 'good';
+  await show();
+  await Alex('POST', 'week', { day: '2027-01-04', meal: 'dinner', text: 'Tacos' });
+  await show();
+  state.signal = 'none';
+  assert.equal(await show(), null);
+  assert.deepEqual(shown, ['', '', 'Tacos', 'Tacos']);
+});

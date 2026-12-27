@@ -1,0 +1,435 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { crc32 } from 'node:zlib';
+import { network } from '../src/auth.js';
+import { dailyBackup } from '../src/backup.js';
+import { ADMIN, family, fresh, open } from './helpers.js';
+
+test('the admin account needs the code, and can be made only once', async (t) => {
+  const { app, browser } = await fresh(t, { admin: false });
+  const call = browser();
+  const send = (code) => call('POST', 'setup', { ...ADMIN, code, language: 'sv' });
+  assert.equal((await call('GET', 'me')).setup, true);
+  assert.equal((await send('WRONG')).error, 'bad_code');
+  const both = await Promise.all([send(app.setupCode), browser()('POST', 'setup', { username: 'Other', password: 'another password', code: app.setupCode, language: 'en' })]);
+  assert.deepEqual(both.map((answer) => answer.status).sort(), [200, 403]);
+  assert.equal((await call('GET', 'me')).setup, false);
+  assert.equal((await send(app.setupCode)).error, 'setup_done');
+});
+
+test('login works, ignores upper and lower case, and never shows the password', async (t) => {
+  const { browser, admin } = await fresh(t);
+  await admin('POST', 'users', { username: 'Åsa', password: 'first password' });
+  const call = browser();
+  assert.equal((await call.login('Åsa', 'wrong password')).error, 'bad_login');
+  assert.equal((await call.login('nobody', 'wrong password')).error, 'bad_login');
+  const answer = await call.login(' åsa ', 'first password');
+  assert.equal(answer.status, 200);
+  assert.match(answer.set, /HttpOnly; SameSite=Lax/);
+  assert.deepEqual(Object.keys((await call('GET', 'me')).user), ['id', 'username', 'admin', 'language']);
+  assert.ok(!JSON.stringify(await admin('GET', 'users')).includes('password'));
+  assert.match((await admin('POST', 'me/password', { current: ADMIN.password, next: 'newer password' }, { 'x-forwarded-proto': 'https,http' })).set, /; Secure/);
+});
+
+test('repeated wrong guesses are stopped, even with the right password after', async (t) => {
+  const { browser } = await fresh(t);
+  const call = browser();
+  const answers = await Promise.all(Array.from({ length: 12 }, () => call.login('Admin', 'wrong password')));
+  assert.equal(answers.filter((answer) => answer.error === 'too_many').length, 2);
+  assert.equal((await call.login('Admin', ADMIN.password)).error, 'too_many');
+});
+
+test('guesses are counted per visitor, also behind a proxy', async (t) => {
+  const { browser } = await fresh(t, { ipHeader: 'x-forwarded-for' });
+  const call = browser();
+  const guess = (ip, username) => call('POST', 'login', { username, password: 'x' }, { 'x-forwarded-for': ip });
+  // The visitor can write anything first, the proxy adds the real address last
+  for (let i = 0; i < 10; i++) assert.equal((await guess(`10.0.0.${i}, 2001:db8:1:2:${i}::1`, `a${i}`)).error, 'bad_login');
+  assert.equal((await guess('10.0.0.99, 2001:db8:1:2:ffff::1', 'b')).error, 'too_many');
+  assert.equal((await guess('2001:db8:1:3::1', 'b')).error, 'bad_login');
+  assert.equal((await guess('10.0.0.1', 'b')).error, 'bad_login');
+  assert.equal((await guess('10.0.0.1', 'x'.repeat(101))).error, 'bad_login');
+});
+
+test('a header nobody asked for is not trusted', async (t) => {
+  const { browser } = await fresh(t);
+  const call = browser();
+  const answers = [];
+  for (let i = 0; i < 11; i++) answers.push(await call('POST', 'login', { username: `a${i}`, password: 'x' }, { 'cf-connecting-ip': `10.0.0.${i}` }));
+  assert.equal(answers.at(-1).error, 'too_many');
+});
+
+test('networks', () => {
+  for (const [address, expected] of [['10.0.0.1', '10.0.0.1'], ['::ffff:10.0.0.1', '::ffff:10.0.0.1'], ['2001:db8:1:2:3:4:5:6', '2001:db8:1:2'],
+    ['2001:0DB8:1:2::', '2001:db8:1:2'], ['2001:db8::1', '2001:db8:0:0'], ['::1', '0:0:0:0'], ['unknown', 'unknown'], [undefined, undefined]]) {
+    assert.equal(network(address), expected);
+  }
+});
+
+test('a flood of logins is turned away, and the rest still works', async (t) => {
+  const { admin, browser } = await fresh(t, { ipHeader: 'ip' });
+  const answers = Promise.all(Array.from({ length: 30 }, (_, i) => browser()('POST', 'login', { username: `a${i}`, password: 'x' }, { ip: `10.0.0.${i}` })));
+  assert.equal((await admin('GET', 'recipes')).status, 200);
+  const errors = (await answers).map(({ error }) => error);
+  assert.deepEqual([errors.filter((error) => error === 'bad_login').length, errors.filter((error) => error === 'busy').length], [10, 20]);
+  assert.equal((await browser().login('Admin', ADMIN.password)).status, 200);
+});
+
+test('short passwords and easy ones are refused', async (t) => {
+  const { admin } = await fresh(t);
+  const add = async (password, username = 'Kim-Berg') => (await admin('POST', 'users', { username, password })).error;
+  assert.equal(await add('elva tecken'), 'bad_password');
+  assert.equal(await add('kim-berg1234'), 'easy_password');
+  assert.equal(await add('KIM-BERGkim-berg'), 'easy_password');
+  assert.equal(await add('Kim123456789', 'Kim'), 'easy_password');
+  assert.equal(await add('123456789012'), 'easy_password');
+  assert.equal(await add('tolv tecken!', 'Bo'), undefined);
+  assert.equal((await admin('POST', 'me/password', { current: ADMIN.password, next: 'Admin1234567' })).error, 'easy_password');
+  assert.equal((await admin('POST', 'users/2/password', { password: 'kort' })).error, 'bad_password');
+  assert.equal((await admin('POST', 'users/99/password', { password: 'long enough here' })).error, 'not_found');
+});
+
+test('the shortest password can be chosen', async (t) => {
+  const { admin } = await fresh(t, { passwordMin: 8 });
+  const add = async (password) => (await admin('POST', 'users', { username: 'Kim', password })).error;
+  assert.equal((await admin('GET', 'me')).passwordMin, 8);
+  assert.equal(await add('sju tkn'), 'bad_password');
+  assert.equal(await add('kim12345'), 'easy_password');
+  assert.equal(await add('åtta tkn'), undefined);
+});
+
+const run = (file, env) =>
+  new Promise((done) => {
+    execFile(process.execPath, [join(import.meta.dirname, '../src', file)], { env: { ...process.env, ...env } }, (error, out, problem) =>
+      done({ failed: Boolean(error), text: out + problem }),
+    );
+  });
+
+test('a forgotten admin password can be reset on the server', async (t) => {
+  const { admin, browser, dataDir } = await fresh(t);
+  const { text } = await run('reset-admin.js', { DATA_DIR: dataDir });
+  const [, username, password] = text.match(/Username: (.+)\r?\nNew password: (.+)/);
+  assert.equal((await admin('GET', 'me')).user, null);
+  assert.equal((await browser().login('Admin', ADMIN.password)).error, 'bad_login');
+  assert.equal((await browser().login(username, password)).status, 200);
+
+  const nowhere = join(dataDir, 'nowhere');
+  assert.ok((await run('reset-admin.js', { DATA_DIR: nowhere })).failed);
+  assert.ok(!existsSync(nowhere));
+});
+
+test('a password length that is too low stops the start', async () => {
+  const { failed, text } = await run('server.js', { PASSWORD_MIN: '4' });
+  assert.ok(failed && text.includes('from 8 to 64'));
+});
+
+test("the admin's new password wins over a change at the same moment", async (t) => {
+  const site = await fresh(t);
+  const { Kim } = await family(site, 'Kim');
+  const own = Kim('POST', 'me/password', { current: 'first password', next: 'thief password' });
+  assert.equal((await site.admin('POST', `users/${Kim.id}/password`, { password: 'rescue password' })).status, 200);
+  await own;
+  assert.equal((await site.browser().login('Kim', 'thief password')).error, 'bad_login');
+  assert.equal((await site.browser().login('Kim', 'rescue password')).status, 200);
+});
+
+test('nothing works without login, and family accounts only for the admin', async (t) => {
+  const { browser, admin } = await fresh(t);
+  const call = browser();
+  for (const [method, path] of [['GET', 'users'], ['POST', 'users'], ['DELETE', 'users/1'], ['POST', 'me/password'], ['GET', 'nothing'],
+    ['GET', 'recipes'], ['POST', 'recipes'], ['GET', 'recipes/1'], ['DELETE', 'recipes/1'], ['GET', 'recipes/1/photo'], ['POST', 'recipes/1/photo'], ['POST', 'recipes/read'], ['GET', 'recipes/download'],
+    ['GET', 'family'], ['GET', 'lists'], ['GET', 'lists/1'], ['POST', 'lists/1/changes'], ['DELETE', 'lists/1']]) {
+    assert.equal((await call(method, path, method === 'POST' ? {} : undefined)).error, 'login_needed', path);
+  }
+  await admin('POST', 'users', { username: 'Kim', password: 'first password' });
+  await call.login('Kim', 'first password');
+  assert.equal((await call('GET', 'users')).error, 'admin_only');
+  assert.equal((await call('POST', 'users', { username: 'More', password: 'first password' })).error, 'admin_only');
+  assert.equal((await call('POST', 'users/1/password', { password: 'taking over' })).error, 'admin_only');
+  assert.equal((await call('DELETE', 'users/1')).error, 'admin_only');
+});
+
+test('names and passwords are checked', async (t) => {
+  const { admin } = await fresh(t);
+  const add = async (username, password) => (await admin('POST', 'users', { username, password })).error;
+  assert.equal(await add('<b>x</b>', 'first password'), 'bad_username');
+  assert.equal(await add('', 'first password'), 'bad_username');
+  assert.equal(await add({ a: 1 }, 'first password'), 'bad_username');
+  assert.equal(await add('Kim', 'short'), 'bad_password');
+  assert.equal(await add('Kim', 12345678), 'bad_password');
+  assert.equal(await add('Kim', 'first password'), undefined);
+  assert.equal(await add('KIM', 'first password'), 'name_taken');
+  assert.equal((await admin('POST', 'me/language', { language: 'fr' })).error, 'bad_request');
+  assert.equal((await admin('POST', 'users', { username: 'x'.repeat(20_000) })).error, 'too_big');
+});
+
+test('a new password or a removed account logs that person out', async (t) => {
+  const { browser, admin } = await fresh(t);
+  await admin('POST', 'users', { username: 'Kim', password: 'first password' });
+  const id = (await admin('GET', 'users')).users.find((user) => user.username === 'Kim').id;
+  const phone = browser();
+  const tablet = browser();
+  await phone.login('Kim', 'first password');
+  await tablet.login('Kim', 'first password');
+
+  assert.equal((await phone('POST', 'me/password', { current: 'wrong one', next: 'second password' })).error, 'bad_current');
+  assert.equal((await phone('POST', 'me/password', { current: 'first password', next: 'second password' })).status, 200);
+  assert.equal((await phone('GET', 'me')).user.username, 'Kim');
+  assert.equal((await tablet('GET', 'me')).user, null);
+
+  await admin('POST', `users/${id}/password`, { password: 'third password' });
+  assert.equal((await phone('GET', 'me')).user, null);
+  assert.equal((await phone.login('Kim', 'third password')).status, 200);
+
+  assert.equal((await admin('DELETE', `users/${id}`)).status, 200);
+  assert.equal((await phone('GET', 'me')).user, null);
+  assert.equal((await phone.login('Kim', 'third password')).error, 'bad_login');
+  assert.equal((await admin('DELETE', 'users/1')).error, 'not_yourself');
+});
+
+const SOUP = { title: ' Soppa ', portions: 4, ingredients: '1 l vatten\r\n2 morötter', steps: 'Koka.' };
+const JPEG = Buffer.from('ffd8ffe000104a464946', 'hex');
+
+test('the whole family can add, read, change and delete recipes', async (t) => {
+  const { browser, admin } = await fresh(t);
+  await admin('POST', 'users', { username: 'Kim', password: 'first password' });
+  const kim = browser();
+  await kim.login('Kim', 'first password');
+
+  const { id, version } = await admin('POST', 'recipes', SOUP);
+  const { recipe } = await kim('GET', `recipes/${id}`);
+  assert.deepEqual([recipe.title, recipe.portions, recipe.ingredients], ['Soppa', 4, '1 l vatten\n2 morötter']);
+
+  assert.equal((await kim('POST', `recipes/${id}`, { ...SOUP, title: 'Kims soppa', version })).version, version + 1);
+  assert.equal((await admin('POST', `recipes/${id}`, { ...SOUP, title: 'Too late', version })).error, 'recipe_changed');
+  assert.equal((await admin('GET', 'recipes')).recipes[0].title, 'Kims soppa');
+
+  assert.equal((await kim('DELETE', `recipes/${id}`)).status, 200);
+  assert.equal((await admin('GET', `recipes/${id}`)).error, 'recipe_gone');
+  assert.equal((await admin('POST', `recipes/${id}`, { ...SOUP, version: 2 })).error, 'recipe_gone');
+});
+
+test('recipes are checked', async (t) => {
+  const { admin } = await fresh(t);
+  const add = async (change) => (await admin('POST', 'recipes', { ...SOUP, ...change })).error;
+  assert.equal(await add({ title: '  ' }), 'bad_title');
+  assert.equal(await add({ title: 'x'.repeat(121) }), 'bad_title');
+  assert.equal(await add({ title: null }), 'bad_title');
+  for (const portions of [0, 101, 2.5, '4', null]) assert.equal(await add({ portions }), 'bad_portions');
+  assert.equal(await add({ ingredients: ['a'] }), 'bad_request');
+  assert.equal(await add({ steps: 'x'.repeat(20_001) }), 'too_long');
+  assert.equal(await add({ steps: 'x'.repeat(200_000) }), 'too_big');
+  assert.equal(await add({ steps: 'å'.repeat(20_000) }), undefined);
+});
+
+test('recipes keep their link and tags', async (t) => {
+  const { admin } = await fresh(t);
+  const add = async (change) => {
+    const { id, error } = await admin('POST', 'recipes', { ...SOUP, ...change });
+    return error ?? (await admin('GET', `recipes/${id}`)).recipe;
+  };
+  assert.equal((await add({ source: 'https://example.com/soppa' })).source, 'https://example.com/soppa');
+  assert.equal((await add({ source: '' })).source, null);
+  for (const source of ['javascript:alert(1)', 'example.com', 'https://', 5, `https://example.com/${'x'.repeat(2000)}`]) {
+    assert.equal(await add({ source }), 'bad_link');
+  }
+  assert.equal((await add({})).tags, '');
+  assert.equal((await add({ tags: ' Vardag,, vardag ,  snabb   mat,' })).tags, 'Vardag, snabb mat');
+  assert.equal(await add({ tags: 'x'.repeat(301) }), 'too_long');
+  assert.equal(await add({ tags: ['a'] }), 'bad_request');
+
+  // An older page doesn't know about these
+  const { id, version } = await add({ source: 'https://example.com/', tags: 'vardag' });
+  await admin('POST', `recipes/${id}`, { ...SOUP, version });
+  const { recipe } = await admin('GET', `recipes/${id}`);
+  assert.deepEqual([recipe.source, recipe.tags], ['https://example.com/', 'vardag']);
+  await admin('POST', `recipes/${id}`, { ...SOUP, source: '', tags: '', version: recipe.version });
+  assert.deepEqual((await admin('GET', `recipes/${id}`)).recipe.source, null);
+});
+
+test('a photo can be zoomed and moved without changing the file', async (t) => {
+  const { admin } = await fresh(t);
+  const { id, version } = await admin('POST', 'recipes', SOUP);
+  await admin('POST', `recipes/${id}/photo`, JPEG);
+  const crop = async () => (await admin('GET', `recipes/${id}`)).recipe.crop;
+  assert.equal(await crop(), '1 50 50');
+  await admin('POST', `recipes/${id}`, { ...SOUP, crop: '2.5 0 100', version });
+  assert.equal(await crop(), '2.5 0 100');
+  assert.equal((await admin('GET', 'recipes')).recipes[0].crop, '2.5 0 100');
+  assert.deepEqual(await admin('GET', `recipes/${id}/photo`), JPEG);
+  for (const bad of ['', '1 50', '0.5 50 50', '4 50 50', '1 -1 50', '1 50 101', '1 50 50 50', '1 50 x', 'NaN 50 50', 'Infinity 50 50', 5, null, ['1']]) {
+    assert.equal((await admin('POST', `recipes/${id}`, { ...SOUP, crop: bad, version: version + 1 })).error, 'bad_request', String(bad));
+  }
+  await admin('POST', `recipes/${id}`, { ...SOUP, version: version + 1 });
+  assert.equal(await crop(), '2.5 0 100');
+});
+
+function unzip(file) {
+  const found = {};
+  let at = 0;
+  while (file.readUInt32LE(at) === 0x04034b50) {
+    const size = file.readUInt32LE(at + 18);
+    const start = at + 30 + file.readUInt16LE(at + 26);
+    const data = file.subarray(start, start + size);
+    assert.equal(file.readUInt32LE(at + 14), crc32(data));
+    found[file.toString('utf8', at + 30, start)] = data;
+    at = start + size;
+  }
+  assert.equal(file.readUInt32LE(file.length - 6), at);
+  assert.equal(file.readUInt16LE(file.length - 12), Object.keys(found).length);
+  return found;
+}
+
+test('all recipes can be downloaded', async (t) => {
+  const { admin, dataDir } = await fresh(t);
+  const files = async () => unzip(await admin('GET', 'recipes/download'));
+  assert.deepEqual(await files(), {});
+
+  const { id } = await admin('POST', 'recipes', { ...SOUP, title: '../Köttfärs: "snabb" ...', tags: 'vardag, snabbt', source: 'https://example.com/' });
+  await admin('POST', `recipes/${id}/photo`, JPEG);
+  const lost = await admin('POST', 'recipes', SOUP);
+  await admin('POST', `recipes/${lost.id}/photo`, JPEG);
+  const { photo } = (await admin('GET', `recipes/${lost.id}`)).recipe;
+  rmSync(join(dataDir, 'photos', photo));
+
+  const all = await files();
+  const [first] = Object.keys(all);
+  assert.deepEqual(Object.keys(all), ['Recipes/1 .. Köttfärs snabb/recipe.json', 'Recipes/1 .. Köttfärs snabb/full.jpg', 'Recipes/2 Soppa/recipe.json']);
+  assert.deepEqual(all['Recipes/1 .. Köttfärs snabb/full.jpg'], JPEG);
+  const recipe = JSON.parse(all[first]);
+  assert.deepEqual(
+    [recipe.name, recipe.recipeYield, recipe.recipeIngredient, recipe.keywords, recipe.url],
+    ['../Köttfärs: "snabb" ...', 4, ['1 l vatten', '2 morötter'], 'vardag,snabbt', 'https://example.com/'],
+  );
+});
+
+test('a backup a day, and it can be restored', async (t) => {
+  const { admin, dataDir } = await fresh(t);
+  const { id } = await admin('POST', 'recipes', SOUP);
+  await admin('POST', `recipes/${id}/photo`, JPEG);
+  const backups = join(dataDir, 'backups');
+  await dailyBackup(dataDir, new Date('2027-01-31T10:00Z'));
+  await admin('DELETE', `recipes/${id}`);
+  await dailyBackup(dataDir, new Date('2027-01-31T20:00Z'));
+  assert.deepEqual(readdirSync(backups), ['porslin-2027-01-31.zip']);
+
+  const restored = mkdtempSync(join(tmpdir(), 'porslin-'));
+  mkdirSync(join(restored, 'photos'));
+  for (const [name, data] of Object.entries(unzip(readFileSync(join(backups, 'porslin-2027-01-31.zip'))))) writeFileSync(join(restored, name), data);
+  const site = await open(restored);
+  t.after(() => {
+    site.app.close();
+    rmSync(restored, { recursive: true, force: true });
+  });
+  const call = site.browser();
+  assert.equal((await call.login('Admin', ADMIN.password)).status, 200);
+  assert.equal((await call('GET', `recipes/${id}`)).recipe.title, 'Soppa');
+  assert.deepEqual(await call('GET', `recipes/${id}/photo`), JPEG);
+
+  for (let day = 1; day <= 15; day++) await dailyBackup(dataDir, new Date(Date.UTC(2027, 1, day)));
+  const kept = readdirSync(backups);
+  assert.deepEqual([kept.length, kept[0], kept.at(-1)], [14, 'porslin-2027-02-02.zip', 'porslin-2027-02-15.zip']);
+});
+
+test('photos are JPEG only, and old ones are deleted', async (t) => {
+  const { admin, dataDir } = await fresh(t);
+  const files = () => readdirSync(join(dataDir, 'photos')).length;
+  const { id } = await admin('POST', 'recipes', SOUP);
+  const path = `recipes/${id}/photo`;
+  assert.equal((await admin('GET', path)).status, 404);
+  assert.equal((await admin('POST', path, Buffer.from('<svg onload=alert(1)>'))).error, 'bad_photo');
+  assert.equal((await admin('POST', path, Buffer.alloc(3 * 1024 * 1024))).error, 'too_big');
+  assert.equal((await admin('POST', 'recipes/999/photo', JPEG)).error, 'recipe_gone');
+  assert.equal(files(), 0);
+
+  assert.equal((await admin('POST', path, JPEG)).status, 200);
+  assert.deepEqual(await admin('GET', path), JPEG);
+  const newer = Buffer.concat([JPEG, JPEG]);
+  await admin('POST', path, newer);
+  assert.deepEqual(await admin('GET', path), newer);
+  assert.equal(files(), 1);
+  await admin('DELETE', `recipes/${id}`);
+  assert.equal(files(), 0);
+});
+
+test('every language file can be picked, and new accounts start in English', async (t) => {
+  const { base, browser, admin } = await fresh(t);
+  const { languages } = await admin('GET', 'me');
+  assert.ok(languages.some(({ code, name }) => code === 'en' && name === 'English'));
+  assert.ok(languages.some(({ code, name }) => code === 'sv' && name === 'Svenska'));
+  for (const { code } of languages) assert.equal((await fetch(`${base}/languages/${code}.json`)).status, 200);
+  await admin('POST', 'users', { username: 'Kim', password: 'first password' });
+  const kim = browser();
+  await kim.login('Kim', 'first password');
+  assert.equal((await kim('GET', 'me')).user.language, 'en');
+  await kim('POST', 'me/language', { language: 'sv' });
+  assert.equal((await kim('GET', 'me')).user.language, 'sv');
+});
+
+test('logging out ends the session on the server too', async (t) => {
+  const { base, browser } = await fresh(t);
+  const call = browser();
+  const { set } = await call.login('Admin', ADMIN.password);
+  await call('POST', 'logout', {});
+  const old = await fetch(`${base}/api/me`, { headers: { cookie: set.split(';')[0] } });
+  assert.equal((await old.json()).user, null);
+});
+
+test('other websites and odd requests are refused', async (t) => {
+  const { app, base, admin } = await fresh(t);
+  for (const origin of ['https://evil.example', 'null']) {
+    assert.equal((await admin('POST', 'me/language', { language: 'en' }, { origin })).status, 403);
+  }
+  assert.equal((await admin('POST', 'me/language', { language: 'en' }, { origin: base })).status, 200);
+  const text = await fetch(`${base}/api/login`, { method: 'POST', body: '{}' });
+  assert.equal(text.status, 415);
+  const broken = await fetch(`${base}/api/login`, { method: 'POST', body: '{', headers: { 'content-type': 'application/json' } });
+  assert.equal(broken.status, 400);
+
+  // fetch would normalize the path
+  const get = (path) =>
+    new Promise((done, fail) => {
+      request({ port: app.server.address().port, host: '127.0.0.1', path }, (res) => {
+        res.resume();
+        done(res.statusCode);
+      }).on('error', fail).end();
+    });
+  assert.equal(await get('/'), 200);
+  for (const path of ['/../src/server.js', '/..%2fsrc/server.js', '/data/porslin.db', '/fonts/outfit-license.txt']) {
+    assert.equal(await get(path), 404, path);
+  }
+});
+
+test('accounts and logins are still there after a restart', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'porslin-'));
+  const first = await open(dataDir);
+  const { set } = await first.browser()('POST', 'setup', { ...ADMIN, code: first.app.setupCode, language: 'en' });
+  first.app.close();
+  assert.ok(!readFileSync(join(dataDir, 'porslin.db')).includes(ADMIN.password));
+
+  const second = await open(dataDir);
+  t.after(() => {
+    second.app.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+  assert.equal(second.app.setupCode, null);
+  const me = await fetch(`${second.base}/api/me`, { headers: { cookie: set.split(';')[0] } });
+  assert.equal((await me.json()).user.username, 'Admin');
+});
+
+test('the phone is told about every file the app needs, and gets a new version when one changes', async (t) => {
+  const { base } = await fresh(t);
+  const worker = await (await fetch(`${base}/sw.js`)).text();
+  const files = JSON.parse(worker.match(/const FILES = (.*);/)[1]);
+  assert.match(worker, /const VERSION = "[0-9a-f]{16}";/);
+  for (const file of ['/', '/js/app.js', '/js/offline.js', '/style.css', '/languages/sv.json', '/fonts/outfit.woff2']) assert.ok(files.includes(file), file);
+  assert.ok(!files.some((file) => file.startsWith('/api') || file === '/sw.js'));
+  for (const file of files) assert.equal((await fetch(base + file)).status, 200, file);
+  const manifest = await (await fetch(`${base}/porslin.webmanifest`)).json();
+  for (const { src } of manifest.icons) assert.equal((await fetch(base + src)).headers.get('content-type'), 'image/png');
+});

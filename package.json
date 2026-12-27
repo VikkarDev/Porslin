@@ -1,0 +1,15 @@
+{
+  "name": "porslin",
+  "version": "0.1.0",
+  "description": "Recipes, week plan and shopping lists for a family",
+  "repository": "github:VikkarDev/Porslin",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=24.15" },
+  "scripts": {
+    "start": "node src/server.js",
+    "reset-admin": "node src/reset-admin.js",
+    "test": "node --test --test-timeout=30000 \"test/*.test.js\""
+  }
+}

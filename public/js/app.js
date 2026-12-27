@@ -1,0 +1,382 @@
+import { api, confirmSection, errorText, field, fill, form, h, language, notice, picker, say, setLanguage, t, tick } from './page.js';
+import { showLists } from './lists.js';
+import { forget, keyFor, setOwner, syncAll } from './offline.js';
+import { showRecipes } from './recipes.js';
+import { showWeek } from './week.js';
+
+/* global setDark */
+const PAGES = ['recipes', 'lists', 'week', 'account'];
+
+let user = null;
+let setup = false;
+
+let languages = [];
+let passwordMin;
+// Picked on the login page, saved to the account after login
+let pickedAtLogin;
+
+function languageMenu(onpick) {
+  return picker(
+    t.language,
+    {
+      id: 'language',
+      async onchange(event) {
+        try {
+          await onpick(event.target.value);
+          await draw();
+          document.getElementById('language').focus();
+        } catch (problem) {
+          event.target.value = language;
+          say(errorText(problem));
+        }
+      },
+    },
+    languages.map(({ code, name }) => ({ value: code, name, lang: code })),
+    language,
+  );
+}
+
+// Start from the saved user so the app opens offline, then ask the server
+async function start() {
+  const kept = localStorage.getItem('me');
+  if (kept) await use(JSON.parse(kept));
+  try {
+    const answer = await api('GET', 'me');
+    if (JSON.stringify(answer) !== kept) await use(answer);
+  } catch (problem) {
+    if (!kept) throw problem;
+  }
+}
+
+async function use(answer) {
+  ({ user, setup, languages, passwordMin } = answer);
+  if (user) {
+    setOwner(user);
+    localStorage.setItem('me', JSON.stringify(answer));
+    const last = localStorage.getItem(keyFor('page'));
+    if (!location.hash && last) history.replaceState(null, '', `#${last}`);
+  } else loggedOut();
+  const wanted = user ? user.language : localStorage.getItem('language');
+  await setLanguage(languages.some(({ code }) => code === wanted) ? wanted : 'en');
+  draw();
+  sendWaiting();
+}
+
+const passwordField = (label, name, props, help) =>
+  field(label, name, { ...props, minlength: passwordMin }, fill(help, { count: passwordMin }));
+
+// Unsent changes and unsaved recipes are kept until the same user logs in again
+function loggedOut() {
+  forget((key) => key !== 'waiting' && !key.startsWith('draft '));
+  localStorage.removeItem('me');
+  setOwner(null);
+  user = null;
+}
+
+async function sendWaiting() {
+  if (!user || document.hidden) return;
+  const refused = await syncAll().catch(() => null);
+  if (refused) say(errorText(refused));
+}
+setInterval(sendWaiting, 30_000);
+window.addEventListener('online', sendWaiting);
+document.addEventListener('visibilitychange', sendWaiting);
+
+function welcomePage() {
+  const name = field(t.username, 'username', { autocomplete: 'username', maxlength: 30 });
+  const content = setup
+    ? [
+        h('h2', {}, t.setupTitle),
+        h('p', {}, t.setupHelp),
+        form(
+          [
+            field(t.code, 'code', { autocomplete: 'off', maxlength: 20 }),
+            name,
+            passwordField(t.password, 'password', { type: 'password', autocomplete: 'new-password' }, t.passwordHelp),
+          ],
+          t.createAccount,
+          async (values) => {
+            await api('POST', 'setup', { ...values, language });
+            await start();
+          },
+        ),
+      ]
+    : [
+        form(
+          [name, field(t.password, 'password', { type: 'password', autocomplete: 'current-password' })],
+          t.logIn,
+          async (values) => {
+            await api('POST', 'login', values);
+            if (pickedAtLogin) await api('POST', 'me/language', { language: pickedAtLogin });
+            pickedAtLogin = undefined;
+            await start();
+          },
+        ),
+      ];
+  return h(
+    'main',
+    { class: 'welcome' },
+    h('div', { class: 'plate' }, h('h1', {}, 'Porslin')),
+    content,
+    languageMenu(async (code) => {
+      await setLanguage(code);
+      pickedAtLogin = code;
+    }),
+  );
+}
+
+async function showAccount(main) {
+  const family = user.admin ? await familySection() : null;
+  main.append(
+    ...[
+      h('h1', {}, user.username),
+      h(
+        'section',
+        {},
+        languageMenu(async (code) => {
+          await api('POST', 'me/language', { language: code });
+          await setLanguage(code);
+          user.language = code;
+          localStorage.setItem('me', JSON.stringify({ user, setup, languages }));
+        }),
+        h(
+          'label',
+          { class: 'switch' },
+          t.darkMode,
+          tick({
+            id: 'dark',
+            role: 'switch',
+            checked: document.documentElement.dataset.theme === 'dark',
+            onchange: (event) => setDark(event.target.checked),
+          }),
+        ),
+      ),
+      family,
+      h(
+        'section',
+        {},
+        h('h2', {}, t.changePassword),
+        form(
+          [
+            // For password managers
+            h('input', { name: 'username', autocomplete: 'username', value: user.username, hidden: true }),
+            field(t.currentPassword, 'current', { type: 'password', autocomplete: 'current-password' }),
+            passwordField(t.newPassword, 'next', { type: 'password', autocomplete: 'new-password' }, t.passwordHelp),
+          ],
+          t.changePassword,
+          async ({ current, next }, element) => {
+            await api('POST', 'me/password', { current, next });
+            element.reset();
+            say(t.passwordChanged);
+          },
+        ),
+      ),
+      h('a', { class: 'button wide', href: '/api/recipes/download', download: '' }, t.downloadAll),
+      h('p', { class: 'help' }, t.downloadHelp),
+      confirmSection(t.logOut, t.logOutQuestion, async () => {
+        await syncAll();
+        await api('POST', 'logout');
+        forget(() => true);
+        loggedOut();
+        draw();
+      }),
+    ].filter(Boolean),
+  );
+}
+
+async function familySection() {
+  const people = h('ul', { class: 'people' });
+
+  async function load() {
+    try {
+      const { users } = await api('GET', 'users');
+      people.replaceChildren(...users.map(personRow));
+    } catch (problem) {
+      people.replaceChildren(h('li', { class: 'error' }, errorText(problem)));
+    }
+  }
+
+  function personRow(person) {
+    const row = h('li', {});
+    const closed = () => {
+      row.replaceChildren(
+        h('span', { class: 'name' }, person.username),
+        person.id === user.id
+          ? h('span', { class: 'help' }, t.you)
+          : h(
+              'span',
+              { class: 'buttons' },
+              h('button', { class: 'link', 'aria-label': `${t.newPassword}: ${person.username}`, onclick: password }, t.newPassword),
+              h('button', { class: 'link', 'aria-label': fill(t.removePerson, { name: person.username }), onclick: remove }, t.remove),
+            ),
+      );
+    };
+    const cancel = () =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'quiet',
+          onclick() {
+            closed();
+            row.querySelector('button').focus();
+          },
+        },
+        t.cancel,
+      );
+    const password = () => {
+      row.replaceChildren(
+        h('span', { class: 'name' }, person.username),
+        form(
+          [passwordField(t.newPassword, 'password', { autocomplete: 'off' }, t.firstPasswordHelp)],
+          t.savePassword,
+          async (values) => {
+            await api('POST', `users/${person.id}/password`, values);
+            closed();
+            say(fill(t.newPasswordSaved, { name: person.username }));
+          },
+          cancel(),
+        ),
+      );
+      row.querySelector('input').focus();
+    };
+    const remove = () => {
+      row.replaceChildren(
+        form(
+          [h('p', {}, fill(t.removeQuestion, { name: person.username }))],
+          fill(t.removePerson, { name: person.username }),
+          async () => {
+            await api('DELETE', `users/${person.id}`);
+            await load();
+            say(fill(t.removed, { name: person.username }));
+          },
+          cancel(),
+        ),
+      );
+      row.querySelector('.quiet').focus();
+    };
+    closed();
+    return row;
+  }
+
+  // With a bad connection the rest of the page shouldn't have to wait
+  await Promise.race([load(), new Promise((done) => setTimeout(done, 400))]);
+  return h(
+    'section',
+    {},
+    h('h2', {}, t.family),
+    people,
+    h('h3', {}, t.addPerson),
+    form(
+      [
+        field(t.username, 'username', { autocomplete: 'off', maxlength: 30 }),
+        passwordField(t.password, 'password', { autocomplete: 'off' }, t.firstPasswordHelp),
+      ],
+      t.addPerson,
+      async (values, element) => {
+        await api('POST', 'users', values);
+        element.reset();
+        await load();
+        say(fill(t.personAdded, { name: values.username.trim() }));
+      },
+    ),
+  );
+}
+
+const ICONS = {
+  recipes: 'M12 6c-2-1.500-5-2-8-1.500v14c3-.5 6 0 8 1.500 2-1.500 5-2 8-1.500v-14c-3-.5-6 0-8 1.500zm0 0v14',
+  lists: 'M10 6h10M10 12h10M10 18h10M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2',
+  week: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1-4 4-5 8-5s7 1 8 5',
+};
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+const SHOW = { recipes: showRecipes, lists: showLists, week: showWeek, account: showAccount };
+
+function draw() {
+  say('');
+  document.documentElement.lang = language;
+  if (!user) {
+    document.title = 'Porslin';
+    document.body.replaceChildren(welcomePage(), notice);
+    return;
+  }
+  const [first, ...rest] = location.hash.slice(1).split('/');
+  const page = PAGES.includes(first) ? first : 'recipes';
+  document.title = `${t[page]} – Porslin`;
+  // Where the app opens next time. A week without a date is the current one.
+  if (page !== 'account') localStorage.setItem(keyFor('page'), page === 'week' ? page : location.hash.slice(1));
+  const main = h('main', { hidden: true });
+  const old = document.querySelector('main:not([hidden], .welcome)');
+  document.body.replaceChildren(
+    h(
+      'nav',
+      { 'aria-label': t.menu },
+      PAGES.map((name) =>
+        h('a', { href: `#${name}`, 'aria-current': name === page ? 'page' : undefined }, icon(name), t[name]),
+      ),
+    ),
+    ...(old ? [old] : []),
+    main,
+    notice,
+  );
+  SHOW[page](main, ...rest);
+
+  // The old page stays until the new one has something to show, but not for long
+  return new Promise((done) => {
+    const swap = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      if (main.isConnected) {
+        old?.remove();
+        main.hidden = false;
+        window.scrollTo(0, history.state?.y ?? 0);
+      }
+      done();
+    };
+    const observer = new MutationObserver(swap);
+    observer.observe(main, { childList: true });
+    const timer = setTimeout(swap, 600);
+    if (main.hasChildNodes()) swap();
+  });
+}
+
+window.addEventListener('loggedout', () => {
+  loggedOut();
+  draw();
+});
+
+// Going back returns to the same place on the page. The browser's own way scrolls before the page is there.
+history.scrollRestoration = 'manual';
+let saving;
+window.addEventListener('scroll', () => {
+  clearTimeout(saving);
+  saving = setTimeout(() => history.replaceState({ y: window.scrollY }, ''), 150);
+});
+window.addEventListener('hashchange', () => {
+  clearTimeout(saving);
+  draw();
+});
+
+if (navigator.serviceWorker) {
+  const hadOne = navigator.serviceWorker.controller !== null;
+  navigator.serviceWorker.register('/sw.js').catch(console.error);
+  // New version: reload if the app was just opened, otherwise wait so nothing typed is lost
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadOne && performance.now() < 10_000) location.reload();
+  });
+}
+
+start().catch(() => {
+  // The language file may be what failed to load
+  document.body.replaceChildren(h('main', {}, 'Can’t reach the server. Check your connection and reload the page.'));
+});
