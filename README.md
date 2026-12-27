@@ -13,6 +13,8 @@ Recipes, meal planning and shopping lists for the family, on your own server.
 - Download all recipes as a zip file.
 - English and Swedish, and [easy to translate](public/languages/README.md).
 
+See the [roadmap](ROADMAP.md) for what comes next.
+
 ## Getting started
 
 You need [Node.js](https://nodejs.org) 24.15 or newer. There is nothing to install or build.
