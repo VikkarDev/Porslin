@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { network } from '../src/auth.js';
 import { dailyBackup } from '../src/backup.js';
+import { openDb } from '../src/db.js';
 import { ADMIN, family, fresh, open } from './helpers.js';
 
 test('the admin account needs the code, and can be made only once', async (t) => {
@@ -334,6 +335,15 @@ test('a backup a day, and it can be restored', async (t) => {
   for (let day = 1; day <= 15; day++) await dailyBackup(dataDir, new Date(Date.UTC(2027, 1, day)));
   const kept = readdirSync(backups);
   assert.deepEqual([kept.length, kept[0], kept.at(-1)], [14, 'porslin-2027-02-02.zip', 'porslin-2027-02-15.zip']);
+});
+
+test('an older version refuses a database from a newer one', (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'porslin-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const db = openDb(dataDir);
+  db.exec('PRAGMA user_version = 999');
+  db.close();
+  assert.throws(() => openDb(dataDir), /newer version/);
 });
 
 test('photos are JPEG only, and old ones are deleted', async (t) => {

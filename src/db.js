@@ -72,6 +72,10 @@ export function openDb(dataDir) {
   const db = new DatabaseSync(join(dataDir, 'porslin.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   const done = db.prepare('PRAGMA user_version').get().user_version;
+  if (done > migrations.length) {
+    db.close();
+    throw new Error('The database is from a newer version of Porslin. Use that version, or restore an older backup.');
+  }
   if (done > 0 && done < migrations.length) {
     const copy = join(dataDir, 'backups', `before-update-${done}.db`);
     mkdirSync(join(dataDir, 'backups'), { recursive: true });
