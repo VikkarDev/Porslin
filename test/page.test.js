@@ -34,6 +34,11 @@ for (const file of files) {
   });
 }
 
+test('compose.yaml uses this version', () => {
+  const { version } = JSON.parse(read('../package.json'));
+  assert.ok(read('../compose.yaml').includes(`image: ghcr.io/vikkardev/porslin:${version}`));
+});
+
 test('Swedish has every text', () => {
   const swedish = JSON.parse(read('languages/sv.json'));
   assert.deepEqual(Object.keys(swedish), Object.keys(english));

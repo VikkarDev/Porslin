@@ -29,11 +29,13 @@ On phones, add the page to the home screen. Phones only allow offline use and ke
 
 ### With Docker
 
-Make the data folder first, so that it belongs to you.
+There is a ready-made image for ordinary computers and for ARM, such as a Raspberry Pi. You only need [compose.yaml](compose.yaml). Make the data folder before you start, so that it belongs to you.
 
 ```sh
-mkdir data
-docker compose up -d --build
+mkdir -p porslin/data
+cd porslin
+curl -O https://raw.githubusercontent.com/VikkarDev/Porslin/main/compose.yaml
+docker compose up -d
 docker compose logs
 ```
 
@@ -41,7 +43,7 @@ If the log says "unable to open database file", set `PUID` and `PGID` in `.env` 
 
 ## Settings
 
-Copy `example.env` to `.env`, change what you need and restart the server. With Docker, run `docker compose up -d` instead.
+Copy [example.env](example.env) to `.env`, change what you need and restart the server. With Docker, run `docker compose up -d` instead.
 
 | Name | Default | |
 | --- | --- | --- |
@@ -59,7 +61,7 @@ Everything is stored in the data folder. Every day a zip file with the database 
 
 To restore one, stop the server, rename `data`, make a new `data` folder and unpack the zip into it.
 
-To update, get the new files with `git pull` and restart. With Docker, run `docker compose up -d --build`. The database is copied to `data/backups` before an update changes it.
+New versions are listed under [Releases](https://github.com/VikkarDev/Porslin/releases). To update, get the new files with `git pull` and restart. With Docker, change the version number in `compose.yaml` and run `docker compose up -d`. The database is copied to `data/backups` before an update changes it. An older version won't open a database from a newer one, so to go back, also restore a backup from before the update.
 
 ## Forgot the admin password?
 
