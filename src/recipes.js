@@ -66,7 +66,6 @@ export function recipeRoutes(db, dataDir) {
   const photos = join(dataDir, 'photos');
   mkdirSync(photos, { recursive: true });
 
-  const list = db.prepare('SELECT id, title, ingredients, tags, photo, crop FROM recipes');
   const one = db.prepare('SELECT * FROM recipes WHERE id = ?');
   const all = db.prepare('SELECT * FROM recipes ORDER BY id');
   const insert = db.prepare('INSERT INTO recipes (title, portions, ingredients, steps, source, tags, crop) VALUES (?, ?, ?, ?, ?, ?, ?)');
@@ -85,7 +84,8 @@ export function recipeRoutes(db, dataDir) {
   const dropPhoto = (name) => name && rm(join(photos, name), { force: true }).catch(console.error);
 
   return {
-    'GET /api/recipes': { run: () => ({ recipes: list.all() }) },
+    // Whole recipes, the phone keeps them for when there is no signal
+    'GET /api/recipes': { run: () => ({ recipes: all.all() }) },
     'GET /api/recipes/:id': { run: (ctx) => ({ recipe: find(ctx.id) }) },
     'POST /api/recipes': {
       maxBody: 100 * 1024,

@@ -308,7 +308,7 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
     if (!path.startsWith('/api/')) {
       const page = pages.get(path);
       if (!page || (req.method !== 'GET' && req.method !== 'HEAD')) return res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': page.type, 'cache-control': 'no-cache' });
+      res.writeHead(200, { 'content-type': page.type, 'cache-control': 'private, no-cache' });
       return res.end(page.body);
     }
     let status = 200;

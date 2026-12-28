@@ -16,7 +16,7 @@ const phoneStorage = () => {
   return values;
 };
 
-const { setOwner, addChanges, listNow, sync, syncAll, isWaiting, showKept, forget } = await import('../public/js/offline.js');
+const { setOwner, addChanges, listNow, sync, syncAll, isWaiting, showKept, showRecipesKept, forget } = await import('../public/js/offline.js');
 const { setLanguage } = await import('../public/js/page.js');
 const realFetch = globalThis.fetch;
 
@@ -120,6 +120,16 @@ test('changes made while others are being sent are sent too', async (t) => {
   assert.equal(state.asked, before + 1);
 });
 
+test('the answer to a tick changes nothing on the screen', async (t) => {
+  const { id } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'done', id: ID(1), done: true }]);
+  const { items, version } = listNow(id);
+  await sync(id);
+  assert.notEqual(listNow(id).version, version);
+  assert.equal(JSON.stringify(listNow(id).items), JSON.stringify(items));
+});
+
 test('one change the server refuses doesn’t take the others with it', async (t) => {
   const { id, Alex } = await shared(t);
   await sync(id);
@@ -180,4 +190,65 @@ test('the week shows the kept copy first, then the new one', async (t) => {
   state.signal = 'none';
   assert.equal(await show(), null);
   assert.deepEqual(shown, ['', '', 'Tacos', 'Tacos']);
+});
+
+test('recipes open without signal, also ones that were never opened', async (t) => {
+  const { Alex, id: list, state } = await shared(t);
+  const save = (title, steps = '') => Alex('POST', 'recipes', { title, portions: 4, ingredients: '', steps });
+  const { id: soup } = await save('Soppa');
+  const { id: pie } = await save('Paj');
+  let shown = [];
+  const show = async (id) => {
+    shown = [];
+    const online = await showRecipesKept(id, (found) => shown.push([found].flat().map(({ title }) => title).join()));
+    return [online, ...shown];
+  };
+  state.signal = 'none';
+  await assert.rejects(show(), { message: 'network' });
+  state.signal = 'good';
+  assert.deepEqual(await show(), [true, 'Soppa,Paj']);
+  state.signal = 'tunnel error';
+  assert.deepEqual(await show(), [false, 'Soppa,Paj']);
+  assert.deepEqual(await show(pie), [false, 'Paj']);
+
+  // The old text doesn't flash by after a change
+  await Alex('POST', `recipes/${pie}`, { title: 'Smulpaj', version: 1 });
+  state.signal = 'good';
+  assert.deepEqual(await show(pie), [true, 'Smulpaj']);
+  state.signal = 'none';
+  assert.deepEqual(await show(pie), [false, 'Smulpaj']);
+  assert.deepEqual(await show(soup), [false, 'Soppa']);
+
+  // One recipe and all of them at the same time
+  forget((key) => key === 'recipes');
+  state.signal = 'good';
+  await Promise.all([show(pie), show()]);
+  state.signal = 'none';
+  assert.deepEqual(await show(soup), [false, 'Soppa']);
+
+  // More than fits: they aren't kept, and changes to lists still are
+  state.signal = 'good';
+  await Promise.all(Array.from({ length: 80 }, (_, n) => save(`Stor ${n}`, 'x'.repeat(19_000))));
+  assert.equal((await show())[0], true);
+  state.signal = 'none';
+  await assert.rejects(show(soup), { message: 'network' });
+  addChanges(list, [{ do: 'add', id: ID(9), text: 'smör' }]);
+  assert.ok(isWaiting(list));
+});
+
+test('a slow server shows the kept recipe first', async (t) => {
+  const { Alex } = await shared(t);
+  const { id } = await Alex('POST', 'recipes', { title: 'Soppa', portions: 4, ingredients: '', steps: '' });
+  const shown = [];
+  const show = () => showRecipesKept(id, ({ title }) => shown.push(title));
+  await show();
+  await Alex('POST', `recipes/${id}`, { title: 'Ny soppa', version: 1 });
+  const quick = globalThis.fetch;
+  globalThis.fetch = async (...request) => {
+    await new Promise((done) => setTimeout(done, 700));
+    return quick(...request);
+  };
+  await show();
+  await show();
+  assert.deepEqual(shown, ['Soppa', 'Soppa', 'Ny soppa', 'Ny soppa']);
 });

@@ -1,6 +1,6 @@
-import { api, confirmSection, errorText, field, fill, form, h, language, notice, picker, say, setLanguage, t, tick } from './page.js';
+import { api, confirmSection, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, t, tick } from './page.js';
 import { showLists } from './lists.js';
-import { forget, keyFor, setOwner, syncAll } from './offline.js';
+import { forget, keyFor, setOwner, showRecipesKept, syncAll } from './offline.js';
 import { showRecipes } from './recipes.js';
 import { showWeek } from './week.js';
 
@@ -46,6 +46,8 @@ async function start() {
   } catch (problem) {
     if (!kept) throw problem;
   }
+  // The recipe page does this itself
+  if (user && location.hash.length > 1 && location.hash !== '#recipes') showRecipesKept(null, () => {}).catch(() => {});
 }
 
 async function use(answer) {
@@ -137,7 +139,7 @@ async function showAccount(main) {
           await api('POST', 'me/language', { language: code });
           await setLanguage(code);
           user.language = code;
-          localStorage.setItem('me', JSON.stringify({ user, setup, languages }));
+          localStorage.setItem('me', JSON.stringify({ user, setup, languages, passwordMin }));
         }),
         h(
           'label',
@@ -290,16 +292,6 @@ const ICONS = {
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1-4 4-5 8-5s7 1 8 5',
 };
 
-function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-
 const SHOW = { recipes: showRecipes, lists: showLists, week: showWeek, account: showAccount };
 
 function draw() {
@@ -315,14 +307,14 @@ function draw() {
   document.title = `${t[page]} – Porslin`;
   // Where the app opens next time. A week without a date is the current one.
   if (page !== 'account') localStorage.setItem(keyFor('page'), page === 'week' ? page : location.hash.slice(1));
-  const main = h('main', { hidden: true });
+  const main = h('main', { hidden: true, 'data-loading': t.loading });
   const old = document.querySelector('main:not([hidden], .welcome)');
   document.body.replaceChildren(
     h(
       'nav',
       { 'aria-label': t.menu },
       PAGES.map((name) =>
-        h('a', { href: `#${name}`, 'aria-current': name === page ? 'page' : undefined }, icon(name), t[name]),
+        h('a', { href: `#${name}`, 'aria-current': name === page ? 'page' : undefined }, icon(ICONS[name]), t[name]),
       ),
     ),
     ...(old ? [old] : []),
