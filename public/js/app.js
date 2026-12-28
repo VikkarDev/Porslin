@@ -141,7 +141,7 @@ async function showAccount(main) {
           await api('POST', 'me/language', { language: code });
           await setLanguage(code);
           user.language = code;
-          localStorage.setItem('me', JSON.stringify({ user, setup, languages }));
+          localStorage.setItem('me', JSON.stringify({ user, setup, languages, passwordMin }));
         }),
         h(
           'label',
@@ -309,7 +309,7 @@ function draw() {
   document.title = `${t[page]} – Porslin`;
   // Where the app opens next time. A week without a date is the current one.
   if (page !== 'account') localStorage.setItem(keyFor('page'), page === 'week' ? page : location.hash.slice(1));
-  const main = h('main', { hidden: true });
+  const main = h('main', { hidden: true, 'data-loading': t.loading });
   const old = document.querySelector('main:not([hidden], .welcome)');
   document.body.replaceChildren(
     h(

@@ -120,6 +120,16 @@ test('changes made while others are being sent are sent too', async (t) => {
   assert.equal(state.asked, before + 1);
 });
 
+test('the answer to a tick changes nothing on the screen', async (t) => {
+  const { id } = await shared(t);
+  await sync(id);
+  addChanges(id, [{ do: 'done', id: ID(1), done: true }]);
+  const { items, version } = listNow(id);
+  await sync(id);
+  assert.notEqual(listNow(id).version, version);
+  assert.equal(JSON.stringify(listNow(id).items), JSON.stringify(items));
+});
+
 test('one change the server refuses doesn’t take the others with it', async (t) => {
   const { id, Alex } = await shared(t);
   await sync(id);

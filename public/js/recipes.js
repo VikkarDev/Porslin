@@ -3,7 +3,7 @@ import { cookingPage } from './cooking.js';
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
 import { draftKeyFor, keyFor, showRecipesKept } from './offline.js';
-import { api, confirmSection, count, errorText, field, fill, form, h, keepScreenOn, language, leaveTo, portionsRow, printButton, say, t, tick } from './page.js';
+import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, portionsRow, printButton, say, t, tick } from './page.js';
 import { planPage } from './week.js';
 
 export async function showRecipes(main, id, action, detail) {
@@ -160,6 +160,8 @@ function crossingOff({ id, version }) {
   };
 }
 
+const PENCIL = 'M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500';
+
 function recipePage(main, recipe) {
   document.title = `${recipe.title} – Porslin`;
   const row = crossingOff(recipe);
@@ -183,6 +185,11 @@ function recipePage(main, recipe) {
   const steps = stepsOf(recipe);
   main.append(
     ...[
+      h(
+        'a',
+        { class: 'button round edit', href: `#recipes/${recipe.id}/edit`, 'aria-label': t.changeRecipe, title: t.changeRecipe },
+        icon(PENCIL),
+      ),
       recipe.photo && plate(recipe, { class: 'plate big' }),
       h('h1', {}, recipe.title),
       recipe.tags && h('p', { class: 'help' }, recipe.tags),
@@ -200,7 +207,6 @@ function recipePage(main, recipe) {
           fill(t.original, { site: new URL(recipe.source).hostname.replace(/^www\./, '') }),
         ),
       printButton(),
-      h('a', { class: 'button wide', href: `#recipes/${recipe.id}/edit` }, t.changeRecipe),
     ].filter(Boolean),
   );
 }
