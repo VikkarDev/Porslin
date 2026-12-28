@@ -36,6 +36,16 @@ export function h(tag, props = {}, ...children) {
   return element;
 }
 
+export function icon(path) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  line.setAttribute('d', path);
+  svg.append(line);
+  return svg;
+}
+
 export const errorText = (error) => t.errors[error.message] ?? t.errors.other;
 
 export async function api(method, path, body = {}) {
