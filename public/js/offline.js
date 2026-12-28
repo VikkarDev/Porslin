@@ -1,4 +1,4 @@
-// Copies of lists and weeks, plus changes that haven't been sent, in localStorage
+// Copies of recipes, lists and weeks, plus changes that haven't been sent, in localStorage
 import { api } from './page.js';
 
 // Per user, phones can be shared
@@ -35,6 +35,42 @@ export async function showKept(key, path, draw) {
   } catch (problem) {
     if (!old || !canWait(problem)) throw problem;
     return null;
+  }
+}
+
+// Several hundred recipes. Phones have room for a bit more, but unsent changes must always fit.
+const ROOM = 1_500_000;
+
+function keepRecipes(recipes) {
+  if (JSON.stringify(recipes).length < ROOM) write('recipes', recipes);
+  else forget((key) => key === 'recipes');
+}
+
+// All recipes, or the one with this id. Returns false when offline.
+// Gives the server a moment first, so a recipe that was just changed doesn't show the old text.
+export async function showRecipesKept(id, draw) {
+  const who = owner;
+  const kept = read('recipes') ?? [];
+  const old = id ? kept.find((recipe) => recipe.id === id) : kept.length ? kept : undefined;
+  let shown;
+  const drawOld = () => {
+    shown = JSON.stringify(old);
+    draw(old);
+  };
+  const timer = old && setTimeout(drawOld, 400);
+  try {
+    const { recipe, recipes } = await api('GET', id ? `recipes/${id}` : 'recipes');
+    clearTimeout(timer);
+    if (owner !== who) return true;
+    // Read again, all of them may have been kept meanwhile
+    keepRecipes(recipes ?? [...(read('recipes') ?? []).filter((other) => other.id !== id), recipe]);
+    if (JSON.stringify(recipe ?? recipes) !== shown) draw(recipe ?? recipes);
+    return true;
+  } catch (problem) {
+    clearTimeout(timer);
+    if (!old || !canWait(problem)) throw problem;
+    if (!shown) drawOld();
+    return false;
   }
 }
 

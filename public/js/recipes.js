@@ -1,23 +1,30 @@
 // #recipes, #recipes/new, #recipes/7, #recipes/7/edit, #recipes/7/list/6 (6 portions), #recipes/7/plan (or plan/lunch)
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
-import { draftKeyFor, keyFor } from './offline.js';
+import { draftKeyFor, keyFor, showRecipesKept } from './offline.js';
 import { api, confirmSection, count, errorText, field, fill, form, h, language, leaveTo, portionsRow, printButton, say, t, tick } from './page.js';
 import { planPage } from './week.js';
 
 export async function showRecipes(main, id, action, detail) {
   try {
     if (id === 'new') formPage(main, null, await knownTags());
-    else if (!id) listPage(main, (await api('GET', 'recipes')).recipes);
-    else {
+    else if (!id || !['edit', 'list', 'plan'].includes(action)) {
+      const online = await showRecipesKept(Number(id), (found) => {
+        // Not while someone is searching or pressing buttons
+        if (!main.isConnected || main.contains(document.activeElement)) return;
+        main.replaceChildren();
+        if (id) recipePage(main, found);
+        else listPage(main, found);
+      });
+      if (!online) main.querySelector(id ? '.portions' : '[type=search]')?.before(h('p', { class: 'help offline', role: 'status' }, t.offline));
+    } else {
       const { recipe } = await api('GET', `recipes/${Number(id)}`);
       if (action === 'edit') formPage(main, recipe, await knownTags());
       else if (action === 'list') {
         const wanted = Number(detail) || recipe.portions;
         const about = `${recipe.title}, ${count(t.portions, wanted)}`;
         await addToListPage(main, about, () => [{ ingredients: recipe.ingredients, times: wanted / recipe.portions }], `recipes/${recipe.id}`);
-      } else if (action === 'plan') await planPage(main, recipe, detail === 'lunch' ? 'lunch' : 'dinner');
-      else recipePage(main, recipe);
+      } else await planPage(main, recipe, detail === 'lunch' ? 'lunch' : 'dinner');
     }
   } catch (problem) {
     main.replaceChildren(h('p', { class: 'error', role: 'alert' }, errorText(problem)));
@@ -27,7 +34,7 @@ export async function showRecipes(main, id, action, detail) {
 const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
 function plate({ id, photo, crop }, props = {}) {
-  const image = photo && h('img', { src: `/api/recipes/${id}/photo?${photo}`, alt: '', loading: 'lazy' });
+  const image = photo && h('img', { src: `/api/recipes/${id}/photo?${photo}`, alt: '', loading: 'lazy', onerror: () => image.remove() });
   if (image) showCrop(image, crop);
   return h('div', { class: 'plate', ...props }, image && h('div', { class: 'food' }, image));
 }

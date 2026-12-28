@@ -8,7 +8,7 @@ Recipes, meal planning and shopping lists for the family, on your own server.
 - Cross off ingredients and steps while you cook, and keep the phone's screen on.
 - One week plan for the whole family. Choose how many portions you need and add a whole week to a shopping list. The same ingredients are added together.
 - Private or shared shopping lists, sorted by shop section. Removed something by mistake? Undo it.
-- Lists work without signal and sync when you're back online.
+- Recipes, lists and the week open without signal. Changes to lists are sent when you're back online.
 - Print the week, a recipe or a list.
 - Download all recipes as a zip file.
 - English and Swedish, and [easy to translate](public/languages/README.md).

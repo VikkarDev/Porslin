@@ -1,6 +1,6 @@
 import { api, confirmSection, errorText, field, fill, form, h, language, notice, picker, say, setLanguage, t, tick } from './page.js';
 import { showLists } from './lists.js';
-import { forget, keyFor, setOwner, syncAll } from './offline.js';
+import { forget, keyFor, setOwner, showRecipesKept, syncAll } from './offline.js';
 import { showRecipes } from './recipes.js';
 import { showWeek } from './week.js';
 
@@ -46,6 +46,8 @@ async function start() {
   } catch (problem) {
     if (!kept) throw problem;
   }
+  // The recipe page does this itself
+  if (user && location.hash.length > 1 && location.hash !== '#recipes') showRecipesKept(null, () => {}).catch(() => {});
 }
 
 async function use(answer) {
