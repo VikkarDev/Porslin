@@ -1,8 +1,9 @@
-// #recipes, #recipes/new, #recipes/7, #recipes/7/edit, #recipes/7/list/6 (6 portions), #recipes/7/plan (or plan/lunch)
+// #recipes, #recipes/new, #recipes/7, #recipes/7/edit, #recipes/7/cook/6 (6 portions), #recipes/7/list/6, #recipes/7/plan (or plan/lunch)
+import { cookingPage } from './cooking.js';
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
 import { draftKeyFor, keyFor } from './offline.js';
-import { api, confirmSection, count, errorText, field, fill, form, h, language, leaveTo, portionsRow, printButton, say, t, tick } from './page.js';
+import { api, confirmSection, count, errorText, field, fill, form, h, keepScreenOn, language, leaveTo, portionsRow, printButton, say, t, tick } from './page.js';
 import { planPage } from './week.js';
 
 export async function showRecipes(main, id, action, detail) {
@@ -12,7 +13,10 @@ export async function showRecipes(main, id, action, detail) {
     else {
       const { recipe } = await api('GET', `recipes/${Number(id)}`);
       if (action === 'edit') formPage(main, recipe, await knownTags());
-      else if (action === 'list') {
+      else if (action === 'cook' && stepsOf(recipe).length) {
+        const ingredients = lines(recipe.ingredients).map(parseIngredient);
+        cookingPage(main, recipe, stepsOf(recipe), ingredients, (Number(detail) || recipe.portions) / recipe.portions);
+      } else if (action === 'list') {
         const wanted = Number(detail) || recipe.portions;
         const about = `${recipe.title}, ${count(t.portions, wanted)}`;
         await addToListPage(main, about, () => [{ ingredients: recipe.ingredients, times: wanted / recipe.portions }], `recipes/${recipe.id}`);
@@ -25,6 +29,8 @@ export async function showRecipes(main, id, action, detail) {
 }
 
 const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
+// Pasted steps often have their own numbers
+const stepsOf = (recipe) => lines(recipe.steps).map((line) => line.replace(/^(?:\d+[.)]|[-•*])\s+/, ''));
 
 function plate({ id, photo, crop }, props = {}) {
   const image = photo && h('img', { src: `/api/recipes/${id}/photo?${photo}`, alt: '', loading: 'lazy' });
@@ -116,28 +122,15 @@ function listPage(main, recipes) {
   );
 }
 
-// The phone turns this off by itself when the app is hidden
 function screenSwitch() {
-  let lock;
-  const box = tick({ role: 'switch', onchange: update });
-  async function update() {
-    const wanted = () => box.checked && !document.hidden;
-    if (wanted() && (!lock || lock.released)) {
-      lock = await navigator.wakeLock.request('screen').catch(() => null);
-      if (!lock && wanted()) {
-        box.checked = false;
-        say(t.screenFailed);
-      }
-    }
-    if (!wanted()) lock?.release();
-  }
-  const leave = () => {
-    box.checked = false;
-    update();
-    document.removeEventListener('visibilitychange', update);
-  };
-  document.addEventListener('visibilitychange', update);
-  window.addEventListener('hashchange', leave, { once: true });
+  const box = tick({ role: 'switch', onchange: () => update() });
+  const update = keepScreenOn(
+    () => box.checked,
+    () => {
+      box.checked = false;
+      say(t.screenFailed);
+    },
+  );
   return h('label', { class: 'switch' }, t.screenOn, box);
 }
 
@@ -166,9 +159,11 @@ function recipePage(main, recipe) {
   const ingredients = h('ul', { class: 'rows' });
   const parsed = lines(recipe.ingredients).map(parseIngredient);
 
-  const toList = h('a', { class: 'button main' }, t.toList);
+  const cook = h('a', { class: 'button main cook' }, t.cook);
+  const toList = h('a', { class: 'button' }, t.toList);
 
   const show = (portions) => {
+    cook.href = `#recipes/${recipe.id}/cook/${portions}`;
     toList.href = `#recipes/${recipe.id}/list/${portions}`;
     ingredients.replaceChildren(
       ...parsed.map((ingredient, n) =>
@@ -178,8 +173,7 @@ function recipePage(main, recipe) {
   };
   show(recipe.portions);
 
-  // Pasted steps often have their own numbers
-  const steps = lines(recipe.steps).map((line) => line.replace(/^(?:\d+[.)]|[-•*])\s+/, ''));
+  const steps = stepsOf(recipe);
   main.append(
     ...[
       recipe.photo && plate(recipe, { class: 'plate big' }),
@@ -188,6 +182,7 @@ function recipePage(main, recipe) {
       portionsRow(t.portions, recipe.portions, show),
       // Phones and tablets, a computer's screen stays on anyway
       navigator.wakeLock && matchMedia('(pointer: coarse)').matches && screenSwitch(),
+      steps.length && cook,
       h('div', { class: 'buttons both' }, parsed.length ? toList : null, h('a', { class: 'button', href: `#recipes/${recipe.id}/plan` }, t.plan)),
       parsed.length && h('section', {}, h('h2', {}, t.ingredients), ingredients),
       steps.length && h('section', {}, h('h2', {}, t.steps), h('ol', { class: 'steps' }, steps.map((step, n) => row(`step ${n}`, step)))),

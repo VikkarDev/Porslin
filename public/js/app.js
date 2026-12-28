@@ -1,4 +1,5 @@
-import { api, confirmSection, errorText, field, fill, form, h, language, notice, picker, say, setLanguage, t, tick } from './page.js';
+import { api, confirmSection, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, t, tick } from './page.js';
+import { alarm, stopTimers } from './cooking.js';
 import { showLists } from './lists.js';
 import { forget, keyFor, setOwner, syncAll } from './offline.js';
 import { showRecipes } from './recipes.js';
@@ -67,6 +68,7 @@ const passwordField = (label, name, props, help) =>
 
 // Unsent changes and unsaved recipes are kept until the same user logs in again
 function loggedOut() {
+  stopTimers();
   forget((key) => key !== 'waiting' && !key.startsWith('draft '));
   localStorage.removeItem('me');
   setOwner(null);
@@ -290,16 +292,6 @@ const ICONS = {
   account: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20c1-4 4-5 8-5s7 1 8 5',
 };
 
-function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name]);
-  svg.append(path);
-  return svg;
-}
-
 const SHOW = { recipes: showRecipes, lists: showLists, week: showWeek, account: showAccount };
 
 function draw() {
@@ -322,12 +314,13 @@ function draw() {
       'nav',
       { 'aria-label': t.menu },
       PAGES.map((name) =>
-        h('a', { href: `#${name}`, 'aria-current': name === page ? 'page' : undefined }, icon(name), t[name]),
+        h('a', { href: `#${name}`, 'aria-current': name === page ? 'page' : undefined }, icon(ICONS[name]), t[name]),
       ),
     ),
     ...(old ? [old] : []),
     main,
     notice,
+    alarm,
   );
   SHOW[page](main, ...rest);
 

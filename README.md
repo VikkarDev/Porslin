@@ -6,6 +6,7 @@ Recipes, meal planning and shopping lists for the family, on your own server.
 
 - Recipes with photos and tags. Type them in or fetch them from a link. Change the number of portions and the amounts follow.
 - Cross off ingredients and steps while you cook, and keep the phone's screen on.
+- Cooking mode: one step at a time in big text, with the ingredients it needs and a timer.
 - One week plan for the whole family. Choose how many portions you need and add a whole week to a shopping list. The same ingredients are added together.
 - Private or shared shopping lists, sorted by shop section. Removed something by mistake? Undo it.
 - Lists work without signal and sync when you're back online.

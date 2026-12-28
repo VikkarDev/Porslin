@@ -11,4 +11,4 @@ Texts you leave out are shown in English, so a half-finished translation works t
 
 `portions`, `portionsEach`, `left`, `itemsAdded` and `itemsRemoved` can have the plural forms your language needs: `zero`, `one`, `two`, `few`, `many` and `other`. Only `other` is required.
 
-To have kitchen measures in your language recognised in ingredients, add them to `../js/ingredients.js`: weights and volumes to `MEASURES`, and things that are counted, such as cans, to `UNITS`.
+To have kitchen measures in your language recognised in ingredients, add them to `../js/ingredients.js`: weights and volumes to `MEASURES`, and things that are counted, such as cans, to `UNITS`. Cooking mode uses `ENDING`, `JOINS`, `AFTER_NAME` and `TIME` in the same file to find ingredients and times in the steps.

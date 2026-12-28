@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { addUp, amountText, parseIngredient, toBuy } from '../public/js/ingredients.js';
+import { addUp, amountText, ingredientsIn, minutesIn, parseIngredient, toBuy } from '../public/js/ingredients.js';
 import { sectionGuesser } from '../src/sections.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
@@ -133,4 +133,49 @@ test('items land in the right shop section', () => {
     other: ['frost', 'glödlampa', '<b>', '12'],
   };
   for (const [section, items] of Object.entries(right)) for (const item of items) assert.equal(guess(item), section, item);
+});
+
+test('each step finds its ingredients', () => {
+  const finder = (...lines) => {
+    const ingredients = lines.map(parseIngredient);
+    return (step) => ingredientsIn(step, ingredients).map(({ name }) => name);
+  };
+  const meatballs = finder('1 kg potatis', '1 tsk salt', '500 g blandfärs', '1 dl ströbröd', '1 ägg', '1 gul lök', '2 dl mjölk', '50 g smör', 'Till servering:');
+  assert.deepEqual(meatballs('Koka potatisen mjuk i saltat vatten.'), ['potatis', 'salt']);
+  assert.deepEqual(meatballs('Blanda färsen med ströbröd, ägg och riven lök.'), ['blandfärs', 'ströbröd', 'ägg', 'gul lök']);
+  assert.deepEqual(meatballs('Mosa potatisen med varm mjölk och smör.'), ['potatis', 'mjölk', 'smör']);
+  assert.deepEqual(meatballs('Forma små bullar till servering.'), []);
+
+  const pancakes = finder('2 ½ dl vetemjöl', '6 dl mjölk', '3 ägg', 'smör eller olja till stekning', '2 dl vispgrädde');
+  assert.deepEqual(pancakes('Vispa mjölet med hälften av mjölken.'), ['vetemjöl', 'mjölk']);
+  assert.deepEqual(pancakes('Häll i resten av mjölken.'), ['mjölk']);
+  assert.deepEqual(pancakes('Hetta upp oljan.'), ['smör eller olja till stekning']);
+  assert.deepEqual(pancakes('Grädda i ugnen.'), []);
+  assert.deepEqual(pancakes('Vispa grädden.'), ['vispgrädde']);
+
+  const stew = finder('2 paprikor', '1 burk krossade tomater', '2 vitlöksklyftor', '50 g mandel', '100 g riven ost', '1 dl hackad persilja', '3 morötter');
+  assert.deepEqual(stew('Dela paprikan och hacka vitlöken.'), ['paprikor', 'vitlöksklyftor']);
+  assert.deepEqual(stew('Riv morötterna och häll i tomaterna.'), ['krossade tomater', 'morötter']);
+  assert.deepEqual(stew('Strö över osten.'), ['riven ost']);
+
+  const curry = finder('2 chicken breasts', '3 garlic cloves', '2 onions', '1 cup rice', '2 tbsp olive oil');
+  assert.deepEqual(curry('Boil the rice with ice cold water.'), ['rice']);
+  assert.deepEqual(curry('Fry the chicken, onion and garlic in the oil.'), ['chicken breasts', 'garlic cloves', 'onions', 'olive oil']);
+});
+
+test('times are found in the steps', () => {
+  for (const [step, minutes] of [
+    ['Koka i ungefär 20 minuter.', 20],
+    ['Grädda 20–25 min i 200 grader.', 20],
+    ['Bake for 20 to 25 minutes.', 20],
+    ['Låt jäsa i en timme.', 60],
+    ['Låt stå 1½ timme.', 90],
+    ['Sjud 1 timme och 15 minuter.', 75],
+    ['Simmer for 1 h 30 min.', 90],
+    ['Stek 1 minut per sida.', 1],
+    ['Låt jäsa 1 timme. Grädda sedan 10 minuter.', 60],
+    ['Låt stå i kylen 12 timmar.', null],
+    ['Vispa ihop 3 ägg med 2 dl mjölk.', null],
+    ['Sätt ugnen på 200 grader.', null],
+  ]) assert.equal(minutesIn(step), minutes, step);
 });

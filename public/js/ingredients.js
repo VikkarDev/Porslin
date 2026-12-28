@@ -83,3 +83,69 @@ export function addUp(parts) {
   }
   return [...sums.values()].map((sum) => ({ ...sum, to: sum.to === sum.amount ? null : sum.to }));
 }
+
+// "löken", "lökarna" and "onions" are the ingredients lök and onion
+const ENDING = /(?:arna|erna|orna|ena|en|et|ar|er|or|na|es|n|t|s)$/;
+const JOINS = /[,(/&]|\s(?:och|eller|and|or)\s/;
+const AFTER_NAME = /\s(?:i|på|av|till|med|utan|in|of|for|to|with)\s.*/;
+const words = (text) => text.normalize('NFC').toLowerCase().match(/\p{L}{3,}/gu) ?? [];
+
+function cut(word, ending) {
+  const short = word.replace(ending, '');
+  return short.length > 2 ? short : word;
+}
+
+function stems(word, isIngredient) {
+  const stem = cut(word, ENDING);
+  // Not "grädda", that isn't about grädde
+  return [word, stem, isIngredient || stem !== word ? cut(stem, /[ae]$/) : stem];
+}
+
+function isAbout(said, word, isLast) {
+  const forms = stems(said);
+  // "krossade tomater": the last word is what it is, the others only count if they are long, like "chicken"
+  if (!isLast) return word.length > 5 && forms.includes(word);
+  const names = stems(word, true);
+  return forms.some(
+    (form) =>
+      names.includes(form) ||
+      // färsen: blandfärs
+      (said.length > 3 && names.some((name) => name.endsWith(form))) ||
+      // vitlöken: vitlöksklyftor
+      (form.length > 4 && word.startsWith(`${form}s`)) ||
+      // saltat: salt
+      said.replace(/a[dt]?e?$/, '') === word,
+  );
+}
+
+// A guess, the page can always show all of them
+export function ingredientsIn(step, ingredients) {
+  const said = words(step);
+  return ingredients.filter(({ name }) => {
+    if (name.endsWith(':')) return false;
+    return name.toLowerCase().split(JOINS).some((part) => {
+      const own = words(part.replace(AFTER_NAME, ''));
+      return own.some((word, n) => said.some((one) => isAbout(one, word, n === own.length - 1)));
+    });
+  });
+}
+
+const TIME = new RegExp(
+  String.raw`(?:^|[^\p{L}\d])(${NUMBER}|en|an|one)(?:\s*(?:[-–]|till|to)\s*(?:${NUMBER}))?\s*(min|minut\p{L}*|h|tim|timm\p{L}*|hours?)(?!\p{L})`,
+  'giu',
+);
+
+// The first time in a step. The shortest one in "20-25 minutes", so nothing burns.
+export function minutesIn(step) {
+  const [first, second] = step.matchAll(TIME);
+  if (!first) return null;
+  const isHours = ([, , unit]) => !/^m/i.test(unit);
+  const minutes = (time) => (/^\p{L}/u.test(time[1]) ? 1 : toNumber(time[1])) * (isHours(time) ? 60 : 1);
+  let total = minutes(first);
+  if (second && isHours(first) && !isHours(second)) {
+    const between = step.slice(first.index + first[0].length, second.index);
+    if (/^\s*(?:och|and|,)?\s*$/i.test(between)) total += minutes(second);
+  }
+  // Nobody keeps the page open longer than that
+  return total > 0 && total <= 180 ? Math.max(1, Math.round(total)) : null;
+}

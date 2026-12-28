@@ -62,6 +62,39 @@ export async function api(method, path, body = {}) {
   return answer;
 }
 
+export function icon(path) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  line.setAttribute('d', path);
+  svg.append(line);
+  return svg;
+}
+
+// Until the page is left. The phone turns it off by itself when the app is hidden.
+// Returns a function to call when `wanted` may have changed.
+export function keepScreenOn(wanted, failed) {
+  let lock;
+  let left = false;
+  const on = () => !left && wanted() && !document.hidden;
+  async function update() {
+    if (on() && (!lock || lock.released)) {
+      lock = await navigator.wakeLock.request('screen').catch(() => null);
+      if (!lock && on()) failed();
+    }
+    if (!on()) lock?.release();
+  }
+  const leave = () => {
+    left = true;
+    update();
+    document.removeEventListener('visibilitychange', update);
+  };
+  document.addEventListener('visibilitychange', update);
+  window.addEventListener('hashchange', leave, { once: true });
+  return update;
+}
+
 export const notice = h('p', { class: 'notice', role: 'status' });
 let noticeTimer;
 export function say(text, undo) {
