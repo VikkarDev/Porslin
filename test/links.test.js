@@ -75,7 +75,7 @@ test('a page is read through redirects and compression, but never without limits
 });
 
 test('recipes are read from the different ways sites write them', () => {
-  assert.deepEqual(readRecipe(page(SOUP)), { title: 'Soppa', portions: 6, ingredients: '3 dl linser\n1 lök', steps: 'Koka.', image: '' });
+  assert.deepEqual(readRecipe(page(SOUP)), { title: 'Soppa', portions: 6, makes: 'portions', ingredients: '3 dl linser\n1 lök', steps: 'Koka.', image: '' });
   const steps = (recipeInstructions) => readRecipe(page({ ...SOUP, recipeInstructions })).steps;
   assert.equal(steps(['Hacka.', 'Koka.']), 'Hacka.\nKoka.');
   assert.equal(steps([{ '@type': 'HowToStep', text: 'Hacka.' }, { '@type': 'HowToStep', name: 'Koka.' }]), 'Hacka.\nKoka.');
@@ -93,6 +93,13 @@ test('recipes are read from the different ways sites write them', () => {
 
   const portions = (recipeYield) => readRecipe(page({ ...SOUP, recipeYield })).portions;
   assert.deepEqual([portions(4), portions('4-6 servings'), portions(['8', '8 portioner']), portions('en form'), portions(null), portions('500 g')], [4, 4, 8, 4, 4, 4]);
+
+  const makes = (recipeYield) => {
+    const { portions: n, makes: what } = readRecipe(page({ ...SOUP, recipeYield }));
+    return `${n} ${what}`;
+  };
+  for (const text of ['15 st', 'ca 15 st', '15-20 chokladbollar', '15 cookies', ['15', '15 stycken'], '15 pieces']) assert.equal(makes(text), '15 pieces', text);
+  for (const text of [15, '15', '15 portioner', '15 stora portioner', '15 servings', ['15 portioner', '40 st']]) assert.equal(makes(text), '15 portions', text);
 
   assert.equal(readRecipe(page('{ broken', { '@graph': [{ '@type': 'WebPage' }, { mainEntity: { ...SOUP, '@type': ['Thing', 'Recipe'] } }] })).title, 'Soppa');
   assert.equal(readRecipe(page([SOUP])).title, 'Soppa');

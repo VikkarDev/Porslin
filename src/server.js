@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import about from '../package.json' with { type: 'json' };
 import { checkPassword, guessLimit, hashPassword, makeSetupCode, network, sessions } from './auth.js';
 import { dailyBackup } from './backup.js';
 import { openDb, transaction } from './db.js';
@@ -158,7 +159,14 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
     ...listRoutes(db, sections, sectionGuesser(found.map(({ texts }) => texts))),
     'GET /api/me': {
       open: true,
-      run: (ctx) => ({ user: ctx.user ? shown(ctx.user) : null, setup: setupCode !== null, languages, passwordMin }),
+      run: (ctx) => ({
+        user: ctx.user ? shown(ctx.user) : null,
+        setup: setupCode !== null,
+        languages,
+        passwordMin,
+        // Strangers don't need to know it
+        version: ctx.user ? about.version : undefined,
+      }),
     },
     'POST /api/setup': {
       open: true,

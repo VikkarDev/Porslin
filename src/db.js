@@ -65,6 +65,8 @@ const migrations = [
   `ALTER TABLE recipes ADD COLUMN source TEXT;
    ALTER TABLE recipes ADD COLUMN tags TEXT NOT NULL DEFAULT '';`,
   `ALTER TABLE recipes ADD COLUMN crop TEXT NOT NULL DEFAULT '1 50 50';`,
+  // What the number in `portions` counts: portions or pieces
+  `ALTER TABLE recipes ADD COLUMN makes TEXT NOT NULL DEFAULT 'portions';`,
 ];
 
 export function openDb(dataDir) {

@@ -95,6 +95,12 @@ test('short passwords and easy ones are refused', async (t) => {
   assert.equal((await admin('POST', 'users/99/password', { password: 'long enough here' })).error, 'not_found');
 });
 
+test('only people who are logged in see the version', async (t) => {
+  const { browser, admin } = await fresh(t);
+  assert.match((await admin('GET', 'me')).version, /^\d+\.\d+\.\d+$/);
+  assert.equal((await browser()('GET', 'me')).version, undefined);
+});
+
 test('the shortest password can be chosen', async (t) => {
   const { admin } = await fresh(t, { passwordMin: 8 });
   const add = async (password) => (await admin('POST', 'users', { username: 'Kim', password })).error;
@@ -222,6 +228,7 @@ test('recipes are checked', async (t) => {
   assert.equal(await add({ title: 'x'.repeat(121) }), 'bad_title');
   assert.equal(await add({ title: null }), 'bad_title');
   for (const portions of [0, 101, 2.5, '4', null]) assert.equal(await add({ portions }), 'bad_portions');
+  for (const makes of ['', 'litres', null, 1]) assert.equal(await add({ makes }), 'bad_request');
   assert.equal(await add({ ingredients: ['a'] }), 'bad_request');
   assert.equal(await add({ steps: 'x'.repeat(20_001) }), 'too_long');
   assert.equal(await add({ steps: 'x'.repeat(200_000) }), 'too_big');
@@ -285,6 +292,19 @@ function unzip(file) {
   assert.equal(file.readUInt16LE(file.length - 12), Object.keys(found).length);
   return found;
 }
+
+test('a recipe makes portions or pieces', async (t) => {
+  const { admin } = await fresh(t);
+  const makes = async (id) => (await admin('GET', `recipes/${id}`)).recipe.makes;
+  const { id } = await admin('POST', 'recipes', SOUP);
+  assert.equal(await makes(id), 'portions');
+  await admin('POST', `recipes/${id}`, { ...SOUP, makes: 'pieces', version: 1 });
+  // A page from before this existed doesn't send it
+  await admin('POST', `recipes/${id}`, { ...SOUP, version: 2 });
+  assert.equal(await makes(id), 'pieces');
+  await admin('POST', 'week', { day: '2027-01-04', meal: 'dinner', recipe: id });
+  assert.equal((await admin('GET', 'week?from=2027-01-04')).meals[0].makes, 'pieces');
+});
 
 test('all recipes can be downloaded', async (t) => {
   const { admin, dataDir } = await fresh(t);

@@ -1,11 +1,11 @@
-import { api, confirmSection, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, t, tick } from './page.js';
+import { api, confirmSection, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, t } from './page.js';
 import { alarm, stopTimers } from './cooking.js';
 import { showLists } from './lists.js';
 import { forget, keyFor, setOwner, showRecipesKept, syncAll } from './offline.js';
 import { showRecipes } from './recipes.js';
 import { showWeek } from './week.js';
 
-/* global setDark */
+/* global setTheme */
 const PAGES = ['recipes', 'lists', 'week', 'account'];
 
 let user = null;
@@ -13,6 +13,7 @@ let setup = false;
 
 let languages = [];
 let passwordMin;
+let version;
 // Picked on the login page, saved to the account after login
 let pickedAtLogin;
 
@@ -52,7 +53,7 @@ async function start() {
 }
 
 async function use(answer) {
-  ({ user, setup, languages, passwordMin } = answer);
+  ({ user, setup, languages, passwordMin, version } = answer);
   if (user) {
     setOwner(user);
     localStorage.setItem('me', JSON.stringify(answer));
@@ -141,18 +142,13 @@ async function showAccount(main) {
           await api('POST', 'me/language', { language: code });
           await setLanguage(code);
           user.language = code;
-          localStorage.setItem('me', JSON.stringify({ user, setup, languages, passwordMin }));
+          localStorage.setItem('me', JSON.stringify({ user, setup, languages, passwordMin, version }));
         }),
-        h(
-          'label',
-          { class: 'switch' },
-          t.darkMode,
-          tick({
-            id: 'dark',
-            role: 'switch',
-            checked: document.documentElement.dataset.theme === 'dark',
-            onchange: (event) => setDark(event.target.checked),
-          }),
+        picker(
+          t.theme,
+          { onchange: (event) => setTheme(event.target.value) },
+          ['', 'light', 'grey', 'dark'].map((value) => ({ value, name: t.themes[value || 'device'] })),
+          localStorage.getItem('theme') ?? '',
         ),
       ),
       family,
@@ -184,6 +180,7 @@ async function showAccount(main) {
         loggedOut();
         draw();
       }),
+      version && h('p', { class: 'help' }, fill(t.version, { version })),
     ].filter(Boolean),
   );
 }
@@ -232,7 +229,7 @@ async function familySection() {
       row.replaceChildren(
         h('span', { class: 'name' }, person.username),
         form(
-          [passwordField(t.newPassword, 'password', { autocomplete: 'off' }, t.firstPasswordHelp)],
+          [passwordField(t.newPassword, 'password', { type: 'password', autocomplete: 'new-password' }, t.firstPasswordHelp)],
           t.savePassword,
           async (values) => {
             await api('POST', `users/${person.id}/password`, values);
@@ -274,7 +271,7 @@ async function familySection() {
     form(
       [
         field(t.username, 'username', { autocomplete: 'off', maxlength: 30 }),
-        passwordField(t.password, 'password', { autocomplete: 'off' }, t.firstPasswordHelp),
+        passwordField(t.password, 'password', { type: 'password', autocomplete: 'new-password' }, t.firstPasswordHelp),
       ],
       t.addPerson,
       async (values, element) => {

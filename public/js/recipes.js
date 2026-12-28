@@ -3,7 +3,7 @@ import { cookingPage } from './cooking.js';
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
 import { draftKeyFor, keyFor, showRecipesKept } from './offline.js';
-import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, portionsRow, printButton, say, t, tick } from './page.js';
+import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, portionsRow, printButton, say, searchField, searchText, t, tick, wordsIn } from './page.js';
 import { planPage } from './week.js';
 
 export async function showRecipes(main, id, action, detail) {
@@ -26,7 +26,7 @@ export async function showRecipes(main, id, action, detail) {
       if (action === 'edit') formPage(main, recipe, await knownTags());
       else if (action === 'list') {
         const wanted = Number(detail) || recipe.portions;
-        const about = `${recipe.title}, ${count(t.portions, wanted)}`;
+        const about = `${recipe.title}, ${count(t[recipe.makes], wanted)}`;
         await addToListPage(main, about, () => [{ ingredients: recipe.ingredients, times: wanted / recipe.portions }], `recipes/${recipe.id}`);
       } else await planPage(main, recipe, detail === 'lunch' ? 'lunch' : 'dinner');
     }
@@ -83,7 +83,7 @@ function listPage(main, recipes) {
   }
   recipes.sort((a, b) => a.title.localeCompare(b.title, language));
   const cards = recipes.map((recipe) => ({
-    text: `${recipe.title}\n${recipe.ingredients}\n${recipe.tags}`.toLowerCase(),
+    text: searchText(recipe),
     tags: new Set(tagList(recipe.tags).map(same)),
     card: h('li', {}, h('a', { href: `#recipes/${recipe.id}` }, plate(recipe), recipe.title)),
   }));
@@ -102,7 +102,7 @@ function listPage(main, recipes) {
   const found = h('ul', { class: 'recipes' });
   const none = h('p', { class: 'help', role: 'status' });
   const show = () => {
-    const words = search.toLowerCase().split(/\s+/);
+    const words = wordsIn(search);
     const matches = cards.filter(
       (card) => words.every((word) => card.text.includes(word)) && [...chosenTags].every((tag) => card.tags.has(tag)),
     );
@@ -112,16 +112,9 @@ function listPage(main, recipes) {
   show();
   main.append(
     h('div', { class: 'top' }, h('h1', {}, t.recipes), add),
-    h('input', {
-      type: 'search',
-      value: search,
-      placeholder: t.searchRecipes,
-      'aria-label': t.searchRecipes,
-      autocomplete: 'off',
-      oninput(event) {
-        search = event.target.value;
-        show();
-      },
+    searchField(search, (typed) => {
+      search = typed;
+      show();
     }),
     ...(tagRow ? [tagRow] : []),
     none,
@@ -193,7 +186,8 @@ function recipePage(main, recipe) {
       recipe.photo && plate(recipe, { class: 'plate big' }),
       h('h1', {}, recipe.title),
       recipe.tags && h('p', { class: 'help' }, recipe.tags),
-      portionsRow(t.portions, recipe.portions, show),
+      // Recipes kept on the phone by an older version don't have `makes`
+      portionsRow(t[recipe.makes ?? 'portions'], recipe.portions, show),
       // Phones and tablets, a computer's screen stays on anyway
       navigator.wakeLock && matchMedia('(pointer: coarse)').matches && screenSwitch(),
       steps.length && cook,
@@ -231,7 +225,7 @@ function formPage(main, recipe, tags) {
   let photo = null;
   const draftKey = draftKeyFor(id);
   const draft = JSON.parse(localStorage.getItem(draftKey) ?? 'null');
-  const values = { title: '', portions: 4, ingredients: '', steps: '', tags: '', ...(draft ?? recipe) };
+  const values = { title: '', portions: 4, makes: 'portions', ingredients: '', steps: '', tags: '', ...(draft ?? recipe) };
   if (draft) version = draft.version;
   const leave = (to, message) => {
     localStorage.removeItem(draftKey);
@@ -355,10 +349,20 @@ function formPage(main, recipe, tags) {
   const source = field(t.originalLink, 'source', { type: 'url', value: values.source ?? '', required: false, maxlength: 2000, autocomplete: 'off' });
   source.hidden = !values.source;
 
+  const makes = field(t.recipeMakes, 'portions', { type: 'number', inputmode: 'numeric', min: 1, max: 100, value: values.portions });
+  makes.querySelector('input').after(
+    h(
+      'select',
+      { name: 'makes', 'aria-label': t.recipeMakes },
+      ['portions', 'pieces'].map((value) => h('option', { value, selected: value === values.makes }, t.makes[value])),
+    ),
+  );
+  makes.classList.add('makes');
+
   const element = form(
     [
       field(t.recipeName, 'title', { ...text, value: values.title, maxlength: 120, autocomplete: 'off' }),
-      field(t.portionsField, 'portions', { type: 'number', inputmode: 'numeric', min: 1, max: 100, value: values.portions }),
+      makes,
       area(t.ingredients, 'ingredients', t.ingredientsHelp),
       area(t.steps, 'steps', t.stepsHelp),
       tagField,

@@ -10,7 +10,7 @@ function validDay(value) {
 }
 
 export function weekRoutes(db) {
-  const week = db.prepare(`SELECT day, meal, recipe_id AS recipe, coalesce(title, text) AS name, portions, ingredients
+  const week = db.prepare(`SELECT day, meal, recipe_id AS recipe, coalesce(title, text) AS name, portions, makes, ingredients
     FROM meals LEFT JOIN recipes ON recipes.id = recipe_id
     WHERE day >= :from AND day < date(:from, '+7 days') ORDER BY day, meal DESC`);
   const recipe = db.prepare('SELECT id FROM recipes WHERE id = ?');

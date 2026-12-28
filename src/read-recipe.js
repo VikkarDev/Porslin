@@ -84,15 +84,19 @@ function findRecipe(html) {
   return null;
 }
 
+// "15 st", "ca 20 kanelbullar", "12-15 cookies"
+const PIECES =
+  /^\D*\d+(?:\s*[-–]\s*\d+)?\s*(?:st|styck|stycken|stk|stykker|bitar|biter|pieces?|pcs|cookies|muffins|\p{L}*(?:bollar|boller|bullar|kakor|kaker|buns|balls|rolls))(?!\p{L})/iu;
+
 export function readRecipe(html) {
   const recipe = findRecipe(html);
   if (!recipe) return null;
-  const portions = list(recipe.recipeYield)
-    .map((text) => Number(String(text).match(/\d+/)?.[0]))
-    .find((n) => n >= 1 && n <= 100);
+  const yields = list(recipe.recipeYield).map((text) => ({ text: String(text), n: Number(String(text).match(/\d+/)?.[0]) }));
+  const portions = yields.find(({ n }) => n >= 1 && n <= 100)?.n;
   return {
     title: (lines(recipe.name)[0] ?? '').slice(0, 120),
     portions: portions ?? 4,
+    makes: yields.some(({ text, n }) => n === portions && PIECES.test(text)) ? 'pieces' : 'portions',
     ingredients: fit(list(recipe.recipeIngredient ?? recipe.ingredients).flatMap(lines), 5000),
     steps: fit(stepLines(recipe.recipeInstructions), 20_000),
     image: decode(imageOf(recipe.image)),

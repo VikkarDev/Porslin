@@ -110,23 +110,48 @@ export function say(text, undo) {
   noticeTimer = setTimeout(() => notice.replaceChildren(), undo ? 10_000 : 6000);
 }
 
+const EYE = 'M2 12c2.500-4.500 6-6.500 10-6.500s7.500 2 10 6.500c-2.500 4.500-6 6.500-10 6.500S4.500 16.500 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+
+function withEye(input) {
+  const show = (visible) => {
+    input.type = visible ? 'text' : 'password';
+    eye.setAttribute('aria-pressed', visible);
+    eye.replaceChildren(icon(visible ? `${EYE}M4 4l16 16` : EYE));
+  };
+  const eye = h('button', {
+    type: 'button',
+    class: 'eye',
+    'aria-label': t.showPassword,
+    // Keeps the phone's keyboard open
+    onmousedown: (event) => event.preventDefault(),
+    onclick() {
+      show(input.type === 'password');
+      // Password managers look for a hidden field
+      input.form.addEventListener('submit', () => show(false), { once: true });
+    },
+  });
+  show(false);
+  return h('div', { class: 'secret' }, input, eye);
+}
+
 let fieldNumber = 0;
 export function field(label, name, props = {}, help) {
   const id = `field${++fieldNumber}`;
+  const input = h(props.rows ? 'textarea' : 'input', {
+    id,
+    name,
+    required: true,
+    autocapitalize: 'none',
+    autocorrect: 'off',
+    spellcheck: 'false',
+    'aria-describedby': help && `${id}help`,
+    ...props,
+  });
   return h(
     'div',
     { class: 'field' },
     h('label', { for: id }, label),
-    h(props.rows ? 'textarea' : 'input', {
-      id,
-      name,
-      required: true,
-      autocapitalize: 'none',
-      autocorrect: 'off',
-      spellcheck: 'false',
-      'aria-describedby': help && `${id}help`,
-      ...props,
-    }),
+    props.type === 'password' ? withEye(input) : input,
     help ? h('p', { class: 'help', id: `${id}help` }, help) : null,
   );
 }
@@ -156,6 +181,18 @@ export function form(fields, button, send, extra) {
   );
 }
 
+export const searchText = ({ title, ingredients, tags }) => `${title}\n${ingredients}\n${tags}`.toLowerCase();
+export const wordsIn = (search) => search.toLowerCase().split(/\s+/);
+export const searchField = (value, onsearch) =>
+  h('input', {
+    type: 'search',
+    value,
+    placeholder: t.searchRecipes,
+    'aria-label': t.searchRecipes,
+    autocomplete: 'off',
+    oninput: (event) => onsearch(event.target.value),
+  });
+
 export const tick = (props) => h('input', { type: 'checkbox', ...props });
 
 // "4 portions" with buttons for fewer and more
@@ -176,7 +213,7 @@ export function portionsRow(texts, portions, onchange) {
       },
       sign,
     );
-  return h('div', { class: 'portions' }, shown, h('span', { class: 'buttons' }, step(t.fewerPortions, '−', -1), step(t.morePortions, '+', 1)));
+  return h('div', { class: 'portions' }, shown, h('span', { class: 'buttons' }, step(t.fewer, '−', -1), step(t.more, '+', 1)));
 }
 
 export const printButton = () => h('button', { class: 'wide', onclick: () => window.print() }, t.print);

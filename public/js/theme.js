@@ -5,14 +5,12 @@ function showTheme() {
   const root = document.documentElement;
   root.dataset.theme = localStorage.getItem('theme') ?? (device.matches ? 'dark' : 'light');
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--page');
-  const toggle = document.getElementById('dark');
-  if (toggle) toggle.checked = root.dataset.theme === 'dark';
 }
 
-// Follows the device again when both are the same
-function setDark(dark) {
-  if (dark === device.matches) localStorage.removeItem('theme');
-  else localStorage.setItem('theme', dark ? 'dark' : 'light');
+// Without a theme it follows the device
+function setTheme(theme) {
+  if (theme) localStorage.setItem('theme', theme);
+  else localStorage.removeItem('theme');
   showTheme();
 }
 

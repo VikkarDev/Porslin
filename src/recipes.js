@@ -41,16 +41,17 @@ function validCrop(value) {
   return numbers.join(' ');
 }
 
-function validRecipe({ title, portions, ingredients, steps, source, tags = '', crop = '1 50 50' }) {
+function validRecipe({ title, portions, ingredients, steps, source, tags = '', crop = '1 50 50', makes = 'portions' }) {
   const name = typeof title === 'string' ? title.trim() : '';
   if (!name || name.length > 120) throw new Refused(400, 'bad_title');
   if (!Number.isInteger(portions) || portions < 1 || portions > 100) throw new Refused(400, 'bad_portions');
+  if (!['portions', 'pieces'].includes(makes)) throw new Refused(400, 'bad_request');
   const text = (value, max) => {
     if (typeof value !== 'string') throw new Refused(400, 'bad_request');
     if (value.length > max) throw new Refused(400, 'too_long');
     return value.replaceAll('\r', '').trim();
   };
-  return [name, portions, text(ingredients, 5000), text(steps, 20_000), validSource(source), validTags(tags), validCrop(crop)];
+  return [name, portions, text(ingredients, 5000), text(steps, 20_000), validSource(source), validTags(tags), validCrop(crop), makes];
 }
 
 export async function recipeFromLink(link, allowed) {
@@ -68,8 +69,8 @@ export function recipeRoutes(db, dataDir) {
 
   const one = db.prepare('SELECT * FROM recipes WHERE id = ?');
   const all = db.prepare('SELECT * FROM recipes ORDER BY id');
-  const insert = db.prepare('INSERT INTO recipes (title, portions, ingredients, steps, source, tags, crop) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const update = db.prepare(`UPDATE recipes SET title = ?, portions = ?, ingredients = ?, steps = ?, source = ?, tags = ?, crop = ?,
+  const insert = db.prepare('INSERT INTO recipes (title, portions, ingredients, steps, source, tags, crop, makes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const update = db.prepare(`UPDATE recipes SET title = ?, portions = ?, ingredients = ?, steps = ?, source = ?, tags = ?, crop = ?, makes = ?,
     version = version + 1
     WHERE id = ? AND version = ?`);
   const setPhoto = db.prepare('UPDATE recipes SET photo = ? WHERE id = ?');

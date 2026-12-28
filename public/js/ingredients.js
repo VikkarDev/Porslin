@@ -136,8 +136,13 @@ const TIME = new RegExp(
   'giu',
 );
 
+const HALF_HOUR = /(\b(?:och|og|and)\s+(?:en\s+|a\s+)?)?(?:half an hour|half hour|halv ?timm?e)/giu;
+const AND_A_HALF = /(hours?|timm\p{L}*|timen?|timer)\s+(?:och en halv|og en halv|and a half)(?!\p{L})/giu;
+
 // The first time in a step. The shortest one in "20-25 minutes", so nothing burns.
-export function minutesIn(step) {
+export function minutesIn(text) {
+  // "One and a half hours" gives no timer, better than a wrong one
+  const step = text.replace(HALF_HOUR, (all, and) => (and ? ' ' : '30 min')).replace(AND_A_HALF, '$1 30 min');
   const [first, second] = step.matchAll(TIME);
   if (!first) return null;
   const isHours = ([, , unit]) => !/^m/i.test(unit);

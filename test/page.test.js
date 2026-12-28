@@ -10,7 +10,7 @@ const files = readdirSync(new URL('languages/', PUBLIC)).filter((file) => file.e
 const english = JSON.parse(read('languages/en.json'));
 
 const braces = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
-const COUNTED = ['portions', 'portionsEach', 'left', 'itemsAdded', 'itemsRemoved'];
+const COUNTED = ['portions', 'pieces', 'portionsEach', 'left', 'itemsAdded', 'itemsRemoved'];
 const PLURAL = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 for (const file of files) {
@@ -197,5 +197,12 @@ test('times are found in the steps', () => {
     ['Låt stå i kylen 12 timmar.', null],
     ['Vispa ihop 3 ägg med 2 dl mjölk.', null],
     ['Sätt ugnen på 200 grader.', null],
+    ['Rest for half an hour', 30],
+    ['Låt stå en halvtimme', 30],
+    ['La stå i en halv time', 30],
+    ['Bake for an hour and a half', 90],
+    ['Baka i 1 timme och en halv', 90],
+    ['Bake for one and a half hours', null],
+    ['Koka i en och en halv timme', null],
   ]) assert.equal(minutesIn(step), minutes, step);
 });

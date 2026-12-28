@@ -113,6 +113,40 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
   const everything = h('button', { onclick: () => show(step, !all) }, t.ingredients);
   const back = h('button', { 'aria-label': t.previous, onclick: () => show(step - 1) }, h('span', { class: 'back' }));
   const next = h('button', { class: 'main', onclick: forward });
+  const move = h('div', { class: 'move' }, back, next);
+
+  // For times the recipe doesn't mention
+  let own = 10;
+  const ownText = h('span', { 'aria-live': 'polite' });
+  const setOwn = (minutes) => {
+    own = Math.min(180, Math.max(1, minutes));
+    ownText.textContent = fill(t.minutes, { n: own });
+  };
+  setOwn(own);
+  const pick = h(
+    'div',
+    { class: 'pick', hidden: true },
+    h('button', { class: 'round', 'aria-label': t.fewerMinutes, onclick: () => setOwn(own - (own <= 15 ? 1 : own <= 60 ? 5 : 15)) }, '−'),
+    ownText,
+    h('button', { class: 'round', 'aria-label': t.moreMinutes, onclick: () => setOwn(own + (own < 15 ? 1 : own < 60 ? 5 : 15)) }, '+'),
+    h(
+      'button',
+      {
+        class: 'main',
+        onclick() {
+          start(own);
+          pickButton.focus();
+        },
+      },
+      t.start,
+    ),
+  );
+  const pickButton = h('button', { class: 'own', 'aria-label': t.setTimer, onclick: () => showPick(pick.hidden) }, icon(CLOCK));
+  function showPick(open) {
+    pick.hidden = !open;
+    move.hidden = open;
+    pickButton.setAttribute('aria-expanded', open);
+  }
 
   function forward() {
     if (all) show(step);
@@ -127,6 +161,7 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
   function show(newStep, showAll = false) {
     step = newStep;
     all = showAll;
+    showPick(false);
     places[place] = { step, at: Date.now() };
     save();
     text.textContent = all ? t.ingredients : steps[step];
@@ -157,6 +192,7 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
   const start = (minutes) => {
     timers.push({ place, step, name: recipe.title, end: Date.now() + minutes * 60_000 });
     save();
+    showPick(false);
     run();
   };
   const stop = (timer) => {
@@ -176,12 +212,12 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
     const now = JSON.stringify([step, timers]);
     if (now !== drawn) {
       drawn = now;
-      const hadFocus = pills.contains(document.activeElement);
+      const focused = pills.contains(document.activeElement) && document.activeElement;
       const minutes = minutesIn(steps[step]);
       const started = timers.some((timer) => timer.place === place && timer.step === step);
       running = [...timers]
         .sort((a, b) => a.end - b.end)
-        .slice(0, minutes && !started ? 1 : 2)
+        .slice(0, 2)
         .map((timer) => ({ ...timer, left: h('span'), stop: () => stop(timer) }));
       pills.replaceChildren(
         ...(minutes && !started
@@ -190,8 +226,9 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
         ...running.map((timer) =>
           h('button', { class: 'running', 'aria-label': fill(t.stopTimer, { n: timer.step + 1 }), onclick: timer.stop }, icon(CLOCK), timer.left),
         ),
+        ...(minutes && !started ? [] : [pickButton]),
       );
-      if (hadFocus) pills.querySelector('button')?.focus();
+      if (focused) (focused.isConnected ? focused : pills.querySelector('button')).focus();
     }
     for (const { left, end } of running) left.textContent = timeLeft(end);
   };
@@ -209,7 +246,8 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
       ),
       progress,
       page,
-      h('div', { class: 'move' }, back, next),
+      move,
+      pick,
     ),
   );
   show(step);

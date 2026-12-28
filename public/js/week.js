@@ -2,7 +2,7 @@
 import { addDays, mondayOf, today, weekNumber } from './dates.js';
 import { addToListPage } from './lists.js';
 import { forget, showKept } from './offline.js';
-import { api, errorText, field, fill, form, h, language, leaveTo, picker, printButton, say, t } from './page.js';
+import { api, errorText, field, fill, form, h, language, leaveTo, picker, printButton, say, searchField, searchText, t, wordsIn } from './page.js';
 
 export async function showWeek(main, day, action) {
   try {
@@ -104,8 +104,8 @@ async function mealPage(main, day, meal) {
     await api('POST', 'week', { day, meal, ...dish });
     leaveTo(`week/${monday}`);
   };
-  const buttons = recipes.map(({ id, title }) => ({
-    text: title.toLowerCase(),
+  const buttons = recipes.map(({ id, title, ingredients, tags }) => ({
+    text: searchText({ title, ingredients, tags }),
     row: h(
       'li',
       {},
@@ -113,6 +113,13 @@ async function mealPage(main, day, meal) {
     ),
   }));
   const found = h('ul', { class: 'items' }, buttons.map(({ row }) => row));
+  const none = h('p', { class: 'help', role: 'status' });
+  const search = searchField('', (typed) => {
+    const words = wordsIn(typed);
+    const matches = buttons.filter(({ text }) => words.every((word) => text.includes(word)));
+    found.replaceChildren(...matches.map(({ row }) => row));
+    none.textContent = matches.length ? '' : t.noMatches;
+  });
 
   main.append(
     h('h1', { class: 'date' }, show({ weekday: 'long', day: 'numeric', month: 'long' }).format(Date.parse(day))),
@@ -128,10 +135,6 @@ async function mealPage(main, day, meal) {
             required: false,
             autocomplete: 'off',
             autocapitalize: 'sentences',
-            oninput(event) {
-              const words = event.target.value.toLowerCase().split(/\s+/);
-              found.replaceChildren(...buttons.filter(({ text }) => words.every((word) => text.includes(word))).map(({ row }) => row));
-            },
           },
           t.dishHelp,
         ),
@@ -147,7 +150,7 @@ async function mealPage(main, day, meal) {
         h('button', { type: 'button', class: 'quiet', onclick: () => leaveTo(`week/${monday}`) }, t.cancel),
       ],
     ),
-    ...(recipes.length ? [h('h2', {}, t.recipes), found] : []),
+    ...(recipes.length ? [h('h2', {}, t.recipes), search, none, found] : []),
   );
 }
 
@@ -156,7 +159,7 @@ async function listPage(main, monday) {
   await addToListPage(
     main,
     weekName(monday),
-    (eaten) => planned.map(({ ingredients, portions }) => ({ ingredients, times: eaten / portions })),
+    (eaten) => planned.map(({ ingredients, portions, makes }) => ({ ingredients, times: makes === 'pieces' ? 1 : eaten / portions })),
     `week/${monday}`,
     true,
   );
