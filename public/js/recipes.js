@@ -33,8 +33,18 @@ export async function showRecipes(main, id, action, detail) {
 
 const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boolean);
 
-function plate({ id, photo, crop }, props = {}) {
-  const image = photo && h('img', { src: `/api/recipes/${id}/photo?${photo}`, alt: '', loading: 'lazy', onerror: () => image.remove() });
+function photoOf({ id, photo }, props) {
+  const image = h('img', { src: `/api/recipes/${id}/photo?${photo}`, alt: '', onerror: () => image.remove(), ...props });
+  return image;
+}
+
+// All of the photo. The style needs its shape to keep a tall one on the screen.
+const wholePhoto = (recipe) =>
+  photoOf(recipe, { class: 'whole', onload: ({ target }) => target.style.setProperty('--shape', target.naturalWidth / target.naturalHeight) });
+
+function plate(recipe, props = {}) {
+  const { photo, crop } = recipe;
+  const image = photo && photoOf(recipe, { loading: 'lazy' });
   if (image) showCrop(image, crop);
   return h('div', { class: 'plate', ...props }, image && h('div', { class: 'food' }, image));
 }
@@ -59,11 +69,29 @@ function knownTags() {
   return Promise.race([load, new Promise((done) => setTimeout(done, 400, []))]);
 }
 
-function tagButtons(tags, isOn, toggle) {
-  const buttons = tags.map((tag) => h('button', { type: 'button', class: 'tag', onclick: () => toggle(tag) }, tag));
-  const update = () => buttons.forEach((button, i) => button.setAttribute('aria-pressed', isOn(tags[i])));
+// `label` is the text on the closed menu, `done` on the button that closes it
+function tagMenu(tags, { isOn, toggle, label, done, onopen = () => {} }) {
+  const boxes = tags.map((tag) => tick({ onchange: () => toggle(tag) }));
+  const rows = tags.map((tag, i) => h('li', {}, h('label', {}, h('span', {}, tag), boxes[i])));
+  const list = h('ul', { class: 'rows' });
+  const close = h('button', { type: 'button', class: 'main', onclick: () => open(false) });
+  const panel = h('div', { hidden: true }, list, close);
+  const menu = h('button', { type: 'button', class: 'menu', 'aria-expanded': 'false', onclick: () => open(panel.hidden) });
+  const update = () => {
+    boxes.forEach((box, i) => (box.checked = isOn(tags[i])));
+    menu.textContent = label();
+    close.textContent = done();
+  };
+  function open(now) {
+    // The chosen ones first, so they are easy to untick
+    if (now) list.replaceChildren(...rows.filter((_, i) => boxes[i].checked), ...rows.filter((_, i) => !boxes[i].checked));
+    panel.hidden = !now;
+    menu.setAttribute('aria-expanded', now);
+    onopen(now);
+    menu.focus();
+  }
   update();
-  return [tags.length ? h('div', { class: 'tags', role: 'group', 'aria-label': t.tags }, buttons) : null, update];
+  return [tags.length ? h('div', { class: 'tags', role: 'group', 'aria-label': t.tags }, menu, panel) : null, update];
 }
 
 let search = '';
@@ -84,17 +112,20 @@ function listPage(main, recipes) {
   const tags = tagsIn(recipes);
   // A chosen tag may be gone since last time
   chosenTags = new Set(tags.map(same).filter((tag) => chosenTags.has(tag)));
-  const [tagRow, updateTags] = tagButtons(
-    tags,
-    (tag) => chosenTags.has(same(tag)),
-    (tag) => {
-      if (!chosenTags.delete(same(tag))) chosenTags.add(same(tag));
-      updateTags();
-      show();
-    },
-  );
   const found = h('ul', { class: 'recipes' });
   const none = h('p', { class: 'help', role: 'status' });
+  const isOn = (tag) => chosenTags.has(same(tag));
+  const [tagRow, updateTags] = tagMenu(tags, {
+    isOn,
+    toggle(tag) {
+      if (!chosenTags.delete(same(tag))) chosenTags.add(same(tag));
+      show();
+      showTools();
+    },
+    label: () => tags.filter(isOn).join(', ') || t.allTags,
+    done: () => count(t.showFound, found.childElementCount),
+    onopen: (open) => (tools.hidden = open),
+  });
   const show = () => {
     const words = search.toLowerCase().split(/\s+/);
     const matches = cards.filter(
@@ -102,8 +133,12 @@ function listPage(main, recipes) {
     );
     found.replaceChildren(...matches.map(({ card }) => card));
     none.textContent = matches.length ? '' : t.noMatches;
+    updateTags();
   };
   show();
+  const tools = h('div');
+  const showTools = () => tools.replaceChildren(...(chosenTags.size === 1 ? tags.filter(isOn).map(tagTools) : []));
+  showTools();
   main.append(
     h('div', { class: 'top' }, h('h1', {}, t.recipes), add),
     h('input', {
@@ -117,10 +152,44 @@ function listPage(main, recipes) {
         show();
       },
     }),
-    ...(tagRow ? [tagRow] : []),
+    ...(tagRow ? [tagRow, tools] : []),
     none,
     found,
   );
+}
+
+// Changing or deleting a tag does it in every recipe
+function tagTools(tag) {
+  const box = h('div');
+  const button = (label, open) => h('button', { type: 'button', class: 'link', onclick: open }, label);
+  const close = () => {
+    box.replaceChildren(h('div', { class: 'buttons tools' }, button(t.changeTag, change), button(t.deleteTag, ask)));
+  };
+  const open = (fields, label, message) => {
+    // Without a name the tag is deleted
+    const send = async ({ name = null }) => {
+      await api('POST', 'tags', { tag, name });
+      chosenTags = new Set(tagList(name ?? '').map(same));
+      window.dispatchEvent(new Event('hashchange'));
+      say(message);
+    };
+    say('');
+    box.replaceChildren(form(fields, label, send, h('button', { type: 'button', onclick: cancel }, t.cancel)));
+  };
+  const cancel = () => {
+    close();
+    box.querySelector('button').focus();
+  };
+  const change = () => {
+    open([field(t.tagName, 'name', { value: tag, maxlength: 300, pattern: '.*[^\\s,].*', autocomplete: 'off' })], t.save, t.tagSaved);
+    box.querySelector('input').select();
+  };
+  const ask = () => {
+    open([h('p', {}, fill(t.deleteTagQuestion, { name: tag }))], t.deleteTag, fill(t.tagDeleted, { name: tag }));
+    box.querySelector('[type=button]').focus();
+  };
+  close();
+  return box;
 }
 
 // The phone turns this off by itself when the app is hidden
@@ -196,7 +265,7 @@ function recipePage(main, recipe) {
         { class: 'button round edit', href: `#recipes/${recipe.id}/edit`, 'aria-label': t.changeRecipe, title: t.changeRecipe },
         icon(PENCIL),
       ),
-      recipe.photo && plate(recipe, { class: 'plate big' }),
+      recipe.photo && wholePhoto(recipe),
       h('h1', {}, recipe.title),
       recipe.tags && h('p', { class: 'help' }, recipe.tags),
       portionsRow(t.portions, recipe.portions, show),
@@ -345,16 +414,17 @@ function formPage(main, recipe, tags) {
 
   const tagField = field(t.tags, 'tags', { ...text, value: values.tags, required: false, maxlength: 300, autocomplete: 'off' }, t.tagsHelp);
   const tagInput = tagField.querySelector('input');
-  const [tagRow, updateTags] = tagButtons(
-    tags,
-    (tag) => tagList(tagInput.value).some((one) => same(one) === same(tag)),
-    (tag) => {
+  const [tagRow, updateTags] = tagMenu(tags, {
+    isOn: (tag) => tagList(tagInput.value).some((one) => same(one) === same(tag)),
+    toggle(tag) {
       const typed = tagList(tagInput.value);
       const others = typed.filter((one) => same(one) !== same(tag));
       tagInput.value = (others.length < typed.length ? others : [...typed, tag]).join(', ');
       tagInput.dispatchEvent(new Event('input', { bubbles: true }));
     },
-  );
+    label: () => t.chooseTags,
+    done: () => t.done,
+  });
   if (tagRow) tagField.append(tagRow);
 
   const source = field(t.originalLink, 'source', { type: 'url', value: values.source ?? '', required: false, maxlength: 2000, autocomplete: 'off' });

@@ -15,7 +15,12 @@ export async function showWeek(main, day, action) {
 }
 
 const show = (options) => new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' });
-const dates = (monday) => show({ day: 'numeric', month: 'long' }).formatRange(Date.parse(monday), Date.parse(addDays(monday, 6)));
+// Short names for two months, so it stays on one line
+function dates(monday) {
+  const [first, last] = [monday, addDays(monday, 6)];
+  if (first.slice(0, 7) === last.slice(0, 7)) return show({ day: 'numeric', month: 'long' }).formatRange(Date.parse(first), Date.parse(last));
+  return [first, last].map((day) => show({ day: 'numeric', month: 'short' }).format(Date.parse(day))).join(' – ');
+}
 const weekName = (monday) => fill(t.weekNumber, { n: weekNumber(monday) });
 const load = async (monday) => (await api('GET', `week?from=${monday}`)).meals;
 

@@ -10,7 +10,7 @@ const files = readdirSync(new URL('languages/', PUBLIC)).filter((file) => file.e
 const english = JSON.parse(read('languages/en.json'));
 
 const braces = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
-const COUNTED = ['portions', 'portionsEach', 'left', 'itemsAdded', 'itemsRemoved'];
+const COUNTED = ['portions', 'portionsEach', 'left', 'showFound', 'itemsAdded', 'itemsRemoved'];
 const PLURAL = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 for (const file of files) {

@@ -294,7 +294,8 @@ const ICONS = {
 
 const SHOW = { recipes: showRecipes, lists: showLists, week: showWeek, account: showAccount };
 
-function draw() {
+// `y` is how far down the new page starts
+function draw(y = 0) {
   say('');
   document.documentElement.lang = language;
   if (!user) {
@@ -331,7 +332,10 @@ function draw() {
       if (main.isConnected) {
         old?.remove();
         main.hidden = false;
-        window.scrollTo(0, history.state?.y ?? 0);
+        const top = history.state?.y ?? y;
+        // A shorter week can't scroll as far
+        if (y) main.style.minHeight = `${top + window.innerHeight - main.offsetTop}px`;
+        window.scrollTo(0, top);
       }
       done();
     };
@@ -354,9 +358,11 @@ window.addEventListener('scroll', () => {
   clearTimeout(saving);
   saving = setTimeout(() => history.replaceState({ y: window.scrollY }, ''), 150);
 });
-window.addEventListener('hashchange', () => {
+const WEEK = /#week(\/[\d-]+)?$/;
+window.addEventListener('hashchange', ({ oldURL, newURL }) => {
   clearTimeout(saving);
-  draw();
+  // Changing week stays in the same place
+  draw(WEEK.test(oldURL) && WEEK.test(newURL) ? window.scrollY : 0);
 });
 
 if (navigator.serviceWorker) {

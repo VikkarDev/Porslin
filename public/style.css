@@ -7,28 +7,35 @@
 
 :root {
   --page: #fff;
-  --ink: #14265c;
-  --cobalt: #2447b5;
-  --cobalt-dark: #1a3590;
-  --muted: #4e5f96;
-  --line: #dbe3f5;
-  --wash: #eef2fc;
-  --red: #a3282f;
+  --ink: #1b1a19;
+  --muted: #57534f;
+  --line: #d9d6d2;
+  --wash: #f1efec;
+  --red: #d42f1c;
+  --button: #d42f1c;
+  --button-dark: #b42413;
+  --on-button: #fff;
+  --today: #1b1a19;
+  --on-today: #fff;
+  --corner: 0.375rem;
   --plate: url('/img/plate.svg');
   --arrow: url('/img/arrow.svg');
   color-scheme: light;
 }
 /* "screen" so prints are always light */
 @media screen {
+  html {
+    font-size: 106.25%;
+  }
   [data-theme='dark'] {
-    --page: #0f1836;
-    --ink: #e6ecfc;
-    --cobalt: #93acf6;
-    --cobalt-dark: #b0c2f9;
-    --muted: #a5b3dc;
-    --line: #2a3866;
-    --wash: #1c2954;
-    --red: #ffa3a3;
+    --page: #1c1d20;
+    --ink: #ededef;
+    --muted: #abadb4;
+    --line: #3a3c42;
+    --wash: #2a2c30;
+    --red: #ff9c8c;
+    --today: #3a3c42;
+    --on-today: #ededef;
     --plate: url('/img/plate-dark.svg');
     --arrow: url('/img/arrow-dark.svg');
     color-scheme: dark;
@@ -62,15 +69,25 @@ h3 {
 }
 /* As high as a button, so headings are in the same place on every page */
 h1 {
-  padding: 0.3rem 0;
-  font-size: 2rem;
+  padding: 0.1875rem 0;
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
 h2 {
-  font-size: 1.375rem;
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 h3 {
   font-size: 1.0625rem;
+}
+@media (max-width: 22rem) {
+  h1 {
+    font-size: 2rem;
+  }
 }
 p {
   margin: 0;
@@ -97,17 +114,23 @@ section {
   width: min(19rem, 78vw);
   aspect-ratio: 1;
   margin: 0 auto;
+  border-radius: 50%;
   background: var(--plate) center / contain no-repeat;
 }
 .plate.small {
   width: 10rem;
 }
-.plate.big {
-  width: 13rem;
-  margin-bottom: 1.25rem;
+.whole {
+  display: block;
+  width: min(100%, var(--tallest, min(32rem, 65svh)) * var(--shape, 1.5));
+  /* Keeps the room while it loads */
+  aspect-ratio: auto 3 / 2;
+  margin: 0 auto 1.25rem;
+  border-radius: var(--corner);
 }
+/* Just inside the marks on the rim */
 .food {
-  width: 67%;
+  width: 74%;
   aspect-ratio: 1;
   overflow: hidden;
   border-radius: 50%;
@@ -158,12 +181,13 @@ label {
 }
 input,
 select,
-textarea {
+textarea,
+.menu {
   width: 100%;
   height: 3rem;
   padding: 0 1.125rem;
-  border: 2px solid var(--cobalt);
-  border-radius: 1.5rem;
+  border: 2px solid var(--ink);
+  border-radius: var(--corner);
   background: var(--page);
   color: inherit;
   font: inherit;
@@ -173,7 +197,7 @@ input[type='range'] {
   margin: 0;
   padding: 0;
   border: 0;
-  background: linear-gradient(var(--cobalt), var(--cobalt)) center / 100% 2px no-repeat;
+  background: linear-gradient(var(--ink), var(--ink)) center / 100% 2px no-repeat;
   appearance: none;
   cursor: pointer;
 }
@@ -182,7 +206,7 @@ input[type='range'] {
   box-sizing: border-box;
   width: 1.75rem;
   height: 1.75rem;
-  border: 2px solid var(--cobalt);
+  border: 2px solid var(--ink);
   border-radius: 50%;
   background: var(--page);
   appearance: none;
@@ -191,7 +215,7 @@ input[type='range'] {
   box-sizing: border-box;
   width: 1.75rem;
   height: 1.75rem;
-  border: 2px solid var(--cobalt);
+  border: 2px solid var(--ink);
   border-radius: 50%;
   background: var(--page);
 }
@@ -222,16 +246,26 @@ input[type].unseen {
   opacity: 0;
 }
 :is(.unseen:focus-visible + label, label:has(.unseen:focus-visible)) {
-  outline: 3px solid var(--cobalt);
+  outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 label:has(.unseen:checked) {
   color: var(--muted);
   text-decoration: line-through;
 }
+.menu {
+  display: block;
+  overflow: hidden;
+  padding-right: 3rem;
+  background: var(--page) var(--arrow) right 1rem center / 1.5rem no-repeat;
+  line-height: 2.75rem;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .help {
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 .error {
   color: var(--red);
@@ -244,10 +278,10 @@ button,
 .button {
   min-height: 3rem;
   padding: 0 1.375rem;
-  border: 2px solid var(--cobalt);
-  border-radius: 1.5rem;
+  border: 2px solid var(--ink);
+  border-radius: var(--corner);
   background: var(--page);
-  color: var(--cobalt);
+  color: var(--ink);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -258,8 +292,10 @@ button,
   text-decoration: none;
 }
 .main:is(button, a) {
-  background: var(--cobalt);
-  color: var(--page);
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--on-button);
+  font-weight: 600;
 }
 /* A phone keeps the last button hovered after a tap */
 @media (hover: hover) {
@@ -268,7 +304,8 @@ button,
     background: var(--wash);
   }
   .main:is(button, a):hover {
-    background: var(--cobalt-dark);
+    border-color: var(--button-dark);
+    background: var(--button-dark);
   }
 }
 button.main {
@@ -279,7 +316,6 @@ button.round {
   flex: none;
   width: 3rem;
   padding: 0;
-  border-radius: 50%;
   font-size: 1.5rem;
   line-height: 1;
 }
@@ -299,6 +335,9 @@ button.link {
   min-height: 2.75rem;
   padding: 0 0.5rem;
   border: 0;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
 }
 .buttons {
   display: flex;
@@ -309,7 +348,7 @@ button.link {
   margin-top: 0.5rem;
 }
 :focus-visible {
-  outline: 3px solid var(--cobalt);
+  outline: 3px solid var(--ink);
   outline-offset: 3px;
 }
 
@@ -327,8 +366,8 @@ button.link {
 }
 .recipes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 1.75rem 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr));
+  gap: 1.75rem 1rem;
   margin: 1.75rem 0 0;
   padding: 0;
   list-style: none;
@@ -336,22 +375,27 @@ button.link {
 .recipes a {
   display: block;
   color: inherit;
-  font-weight: 500;
+  font-weight: 600;
   text-align: center;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
 .recipes .plate {
   width: 100%;
-  margin-bottom: 0.625rem;
+  margin-bottom: 0.5rem;
 }
 /* In the same corner with and without a photo */
 main:has(.edit) {
   position: relative;
+  isolation: isolate;
 }
 .edit {
   position: absolute;
   right: 1.375rem;
+  z-index: 1;
+}
+.edit:has(+ .whole) {
+  margin: 0.75rem;
 }
 .edit + h1 {
   padding-right: 4rem;
@@ -361,6 +405,8 @@ main:has(.edit) {
 }
 .both .button {
   flex: 1;
+  padding: 0 0.75rem;
+  text-align: center;
 }
 .portions {
   display: flex;
@@ -400,36 +446,41 @@ main:has(.edit) {
   cursor: pointer;
 }
 .steps li::marker {
-  color: var(--cobalt);
+  color: var(--ink);
   font-weight: 500;
 }
 .tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
   margin-top: 0.75rem;
 }
-.tags + .help:not(:empty) {
-  margin-top: 1.25rem;
+button.menu {
+  font-weight: 400;
+  text-align: left;
 }
-.tag {
-  min-height: 2.5rem;
-  padding: 0 1rem;
-  overflow-wrap: anywhere;
-}
-.tag::first-letter {
+.tags span::first-letter,
+.tags .menu::first-letter {
   text-transform: uppercase;
 }
-.tag[aria-pressed='true'] {
-  background: var(--cobalt);
-  color: var(--page);
+/* In reach also when the list is long */
+.tags .main {
+  position: sticky;
+  bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  width: 100%;
+  margin-top: 1rem;
+  box-shadow: 0 0.75rem 0 0.5rem var(--page);
+}
+.tools {
+  gap: 0.25rem 1rem;
+  margin-top: 0.5rem;
+}
+.tools .link {
+  padding: 0;
 }
 .original {
   display: inline-block;
   overflow-wrap: anywhere;
   margin-top: 1.25rem;
   padding: 0.5rem 0;
-  color: var(--cobalt);
+  color: var(--ink);
 }
 .link-form {
   grid-template-columns: 1fr auto;
@@ -450,6 +501,7 @@ main:has(.edit) {
   gap: 1.25rem;
 }
 .photo .plate {
+  width: 13rem;
   margin: 0;
 }
 .photo .field {
@@ -510,12 +562,12 @@ input[type='checkbox'] {
   height: 1.75rem;
   margin: 0;
   padding: 0;
-  border-radius: 50%;
+  border-radius: 0.25rem;
   appearance: none;
   cursor: pointer;
 }
 input[type='checkbox']:checked {
-  background: var(--cobalt);
+  background: var(--ink);
 }
 input[type='checkbox']:checked::after {
   content: '';
@@ -546,7 +598,7 @@ input[role='switch']:checked::after {
   margin: 0 0.25rem;
   border: 0;
   border-radius: 50%;
-  background: var(--cobalt);
+  background: var(--ink);
   transform: none;
 }
 input[role='switch']:checked {
@@ -611,7 +663,10 @@ legend {
 }
 main h2:has(+ .items) {
   margin-top: 1.75rem;
-  font-size: 1.0625rem;
+  padding-bottom: 0.375rem;
+  border-bottom: 3px solid var(--ink);
+  font-size: 1.1875rem;
+  letter-spacing: 0;
 }
 .items {
   margin: 0;
@@ -714,18 +769,24 @@ button.dots {
   border-bottom: 1px solid var(--line);
 }
 .days .today {
-  margin: 0 -1rem;
-  padding-inline: 1rem;
+  margin: 0 -0.75rem;
+  padding-inline: 0.75rem;
   border-color: transparent;
-  border-radius: 1.25rem;
-  background: var(--wash);
+  border-radius: var(--corner);
 }
 .days li:has(+ .today) {
   border-color: transparent;
 }
+@media screen {
+  .days .today {
+    --ink: var(--on-today);
+    --muted: var(--on-today);
+    background: var(--today);
+    color: var(--ink);
+  }
+}
 .today strong span {
   display: block;
-  color: var(--cobalt);
   font-weight: 400;
 }
 /* Small phones and large text: the dishes get a line of their own */
@@ -748,7 +809,7 @@ button.dots {
 }
 .days strong,
 .date {
-  font-weight: 500;
+  font-weight: 600;
 }
 .days strong::first-letter,
 .date::first-letter {
@@ -764,17 +825,18 @@ button.dots {
 .days .help {
   display: block;
 }
-.days p a {
+.days div a {
   padding: 0.5rem 0;
   color: inherit;
-  text-decoration-color: var(--cobalt);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.25em;
 }
 .choose {
   display: inline-block;
   padding: 0.5rem 0;
-  color: var(--cobalt);
+  color: inherit;
+}
+.days > li > .choose {
   text-decoration: none;
 }
 
@@ -806,8 +868,9 @@ nav a:focus-visible {
   outline-offset: -4px;
 }
 nav a[aria-current] {
-  color: var(--cobalt);
-  border-color: var(--cobalt);
+  color: var(--red);
+  border-color: var(--red);
+  font-weight: 600;
 }
 :is(nav, .edit) svg {
   width: 1.625rem;
@@ -838,10 +901,13 @@ nav a[aria-current] {
     font-size: 1rem;
   }
   nav a[aria-current] {
-    border-color: var(--cobalt);
+    border-color: var(--red);
   }
   main {
     padding-top: 2.75rem;
+  }
+  .tags .main {
+    bottom: 1rem;
   }
   .recipes {
     grid-template-columns: repeat(3, 1fr);
@@ -857,7 +923,7 @@ nav a[aria-current] {
   max-width: 34rem;
   margin: 0 auto;
   padding: 0.875rem 1.375rem;
-  border-radius: 1.5rem;
+  border-radius: var(--corner);
   background: var(--ink);
   color: var(--page);
 }
@@ -920,7 +986,7 @@ nav a[aria-current] {
     content: '';
     display: block;
     margin-bottom: 8mm;
-    border-top: 2mm dashed var(--cobalt);
+    border-top: 2mm dashed var(--ink);
   }
   .plate {
     print-color-adjust: exact;
@@ -929,8 +995,9 @@ nav a[aria-current] {
     color: inherit;
     text-decoration: none;
   }
-  .plate.big {
-    width: 60mm;
+  .whole {
+    --tallest: 75mm;
+    margin: 0 0 6mm;
   }
   h2 {
     break-after: avoid;
@@ -983,7 +1050,7 @@ nav a[aria-current] {
   }
   .days strong {
     display: block;
-    color: var(--cobalt);
+    color: var(--ink);
     font-size: 12pt;
   }
   .days p {

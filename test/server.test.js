@@ -253,6 +253,26 @@ test('recipes keep their link and tags', async (t) => {
   assert.deepEqual((await admin('GET', `recipes/${id}`)).recipe.source, null);
 });
 
+test('a tag can be changed and deleted in every recipe at once', async (t) => {
+  const { admin, browser } = await fresh(t);
+  const add = async (tags) => (await admin('POST', 'recipes', { ...SOUP, tags })).id;
+  const ids = [await add('Weekday, baking'), await add('WEEKDAY'), await add('weekday soup'), await add('')];
+  const tags = async () => {
+    const { recipes } = await admin('GET', 'recipes');
+    return ids.map((id) => recipes.find((recipe) => recipe.id === id).tags);
+  };
+  assert.equal((await admin('POST', 'tags', { tag: 'weekday', name: ' Quick ' })).error, undefined);
+  assert.deepEqual(await tags(), ['Quick, baking', 'Quick', 'weekday soup', '']);
+  // Another tag's name makes them one
+  await admin('POST', 'tags', { tag: 'baking', name: 'quick' });
+  assert.deepEqual(await tags(), ['Quick', 'Quick', 'weekday soup', '']);
+  for (const name of ['', ' , ', undefined, 5]) assert.equal((await admin('POST', 'tags', { tag: 'quick', name })).error, 'bad_request');
+  assert.equal((await admin('POST', 'tags', { name: 'x' })).error, 'bad_request');
+  assert.equal((await browser()('POST', 'tags', { tag: 'quick', name: null })).error, 'login_needed');
+  await admin('POST', 'tags', { tag: 'QUICK', name: null });
+  assert.deepEqual(await tags(), ['', '', 'weekday soup', '']);
+});
+
 test('a photo can be zoomed and moved without changing the file', async (t) => {
   const { admin } = await fresh(t);
   const { id, version } = await admin('POST', 'recipes', SOUP);

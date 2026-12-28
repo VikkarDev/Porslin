@@ -73,6 +73,7 @@ export function recipeRoutes(db, dataDir) {
     version = version + 1
     WHERE id = ? AND version = ?`);
   const setPhoto = db.prepare('UPDATE recipes SET photo = ? WHERE id = ?');
+  const setTags = db.prepare('UPDATE recipes SET tags = ? WHERE id = ?');
   const remove = db.prepare('DELETE FROM recipes WHERE id = ?');
   const keepName = db.prepare('UPDATE meals SET recipe_id = NULL, text = ? WHERE recipe_id = ?');
 
@@ -128,6 +129,21 @@ export function recipeRoutes(db, dataDir) {
           remove.run(id);
         });
         await dropPhoto(photo);
+        return {};
+      },
+    },
+    // In every recipe that has it. The name of another tag makes them one, null removes the tag.
+    'POST /api/tags': {
+      run(ctx) {
+        const { tag, name } = ctx.body;
+        if (typeof tag !== 'string' || (name !== null && !validTags(name))) throw new Refused(400, 'bad_request');
+        const isIt = (other) => other.toLowerCase() === tag.toLowerCase();
+        transaction(db, () => {
+          for (const { id, tags } of all.all()) {
+            const old = tags.split(', ');
+            if (old.some(isIt)) setTags.run(validTags(old.map((one) => (isIt(one) ? (name ?? '') : one)).join()), id);
+          }
+        });
         return {};
       },
     },
