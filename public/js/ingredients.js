@@ -1,11 +1,12 @@
 // Parses lines like "2 ½ dl mjölk" or "2-3 klyftor vitlök"
 
-// Swedish first, then English. Unknown units end up in the name.
-const MEASURES = 'g gram hg kg kilo ml cl dl l liter krm tsk msk tsp tbsp cup cups oz lb lbs'.split(' ');
+// Swedish first, then English and Norwegian. Unknown units end up in the name.
+const MEASURES = 'g gram hg kg kilo ml cl dl l liter krm tsk msk tsp tbsp cup cups oz lb lbs ts ss'.split(' ');
 const UNITS = new Set([
   ...MEASURES,
   ...`st nypa nypor burk burkar förp paket pkt påse påsar klyfta klyftor skiva skivor bit bitar knippe kruka krukor
-   pinch clove cloves can cans pack packs slice slices piece pieces bunch`.split(/\s+/),
+   pinch clove cloves can cans pack packs slice slices piece pieces bunch
+   stk boks bokser pk pakke pakker pose poser beger klype klyper fedd skive skiver bunt bunter potte potter`.split(/\s+/),
 ]);
 const FRACTIONS = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3 };
 
@@ -85,9 +86,9 @@ export function addUp(parts) {
 }
 
 // "löken", "lökarna" and "onions" are the ingredients lök and onion
-const ENDING = /(?:arna|erna|orna|ena|en|et|ar|er|or|na|es|n|t|s)$/;
-const JOINS = /[,(/&]|\s(?:och|eller|and|or)\s/;
-const AFTER_NAME = /\s(?:i|på|av|till|med|utan|in|of|for|to|with)\s.*/;
+const ENDING = /(?:arna|erna|orna|ena|ene|en|et|ar|er|or|na|es|n|t|s)$/;
+const JOINS = /[,(/&]|\s(?:och|og|eller|and|or)\s/;
+const AFTER_NAME = /\s(?:i|på|av|till|med|utan|uten|in|of|for|to|with)\s.*/;
 const words = (text) => text.normalize('NFC').toLowerCase().match(/\p{L}{3,}/gu) ?? [];
 
 function cut(word, ending) {
@@ -131,7 +132,7 @@ export function ingredientsIn(step, ingredients) {
 }
 
 const TIME = new RegExp(
-  String.raw`(?:^|[^\p{L}\d])(${NUMBER}|en|an|one)(?:\s*(?:[-–]|till|to)\s*(?:${NUMBER}))?\s*(min|minut\p{L}*|h|tim|timm\p{L}*|hours?)(?!\p{L})`,
+  String.raw`(?:^|[^\p{L}\d])(${NUMBER}|(?:en|én|ett|an|one)(?!\s+timer))(?:\s*(?:[-–]|till|to)\s*(?:${NUMBER}))?\s*(min|minut\p{L}*|h|tim|timm\p{L}*|timen?|timer|hours?)(?!\p{L})`,
   'giu',
 );
 
@@ -144,7 +145,7 @@ export function minutesIn(step) {
   let total = minutes(first);
   if (second && isHours(first) && !isHours(second)) {
     const between = step.slice(first.index + first[0].length, second.index);
-    if (/^\s*(?:och|and|,)?\s*$/i.test(between)) total += minutes(second);
+    if (/^\s*(?:och|og|and|,)?\s*$/i.test(between)) total += minutes(second);
   }
   // Nobody keeps the page open longer than that
   return total > 0 && total <= 180 ? Math.max(1, Math.round(total)) : null;

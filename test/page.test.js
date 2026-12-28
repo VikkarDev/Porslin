@@ -39,10 +39,12 @@ test('compose.yaml uses this version', () => {
   assert.ok(read('../compose.yaml').includes(`image: ghcr.io/vikkardev/porslin:${version}`));
 });
 
-test('Swedish has every text', () => {
-  const swedish = JSON.parse(read('languages/sv.json'));
-  assert.deepEqual(Object.keys(swedish), Object.keys(english));
-  for (const group of ['errors', 'sections', 'foods']) assert.deepEqual(Object.keys(swedish[group]), Object.keys(english[group]));
+test('Swedish and Norwegian have every text', () => {
+  for (const file of ['sv.json', 'nb.json']) {
+    const own = JSON.parse(read(`languages/${file}`));
+    assert.deepEqual(Object.keys(own), Object.keys(english), file);
+    for (const group of ['errors', 'sections', 'foods']) assert.deepEqual(Object.keys(own[group]), Object.keys(english[group]), file);
+  }
 });
 
 test('every text and error the code uses exists', () => {
@@ -129,9 +131,14 @@ test('items land in the right shop section', () => {
     pantry: ['3 dl kokosmjölk', 'krossade tomater', 'ströbröd', 'tonfisk i olja', 'olive oil'],
     bread: ['tortillabröd'],
     frozen: ['frysta ärtor'],
-    household: ['toalettpapper'],
+    household: ['toalettpapper', 'oppvaskmiddel'],
     other: ['frost', 'glödlampa', '<b>', '12'],
   };
+  right.produce.push('1 kg poteter', '3 gulrøtter', 'hvitløk');
+  right.dairy.push('2 dl kremfløte', '1 l melk');
+  right.meat.push('400 g kjøttdeig', 'kyllingfilet');
+  right.pantry.push('5 dl hvetemel', 'sukker', 'kokosmelk');
+  right.drinks = ['brus'];
   for (const [section, items] of Object.entries(right)) for (const item of items) assert.equal(guess(item), section, item);
 });
 
@@ -163,6 +170,15 @@ test('each step finds its ingredients', () => {
   assert.deepEqual(curry('Fry the chicken, onion and garlic in the oil.'), ['chicken breasts', 'garlic cloves', 'onions', 'olive oil']);
 });
 
+test('Norwegian recipes work too', () => {
+  assert.deepEqual(parseIngredient('2 ss olje'), { amount: 2, to: null, unit: 'ss', name: 'olje' });
+  assert.equal(parseIngredient('2 fedd hvitløk').unit, 'fedd');
+  const ingredients = ['1 kg poteter', '3 gulrøtter', '2 dl melk', '1 gul løk og 1 purre'].map(parseIngredient);
+  const found = (step) => ingredientsIn(step, ingredients).map(({ name }) => name);
+  assert.deepEqual(found('Kok potetene og gulrøttene.'), ['poteter', 'gulrøtter']);
+  assert.deepEqual(found('Hell i melka og fres purren.'), ['melk', 'gul løk og 1 purre']);
+});
+
 test('times are found in the steps', () => {
   for (const [step, minutes] of [
     ['Koka i ungefär 20 minuter.', 20],
@@ -174,6 +190,10 @@ test('times are found in the steps', () => {
     ['Simmer for 1 h 30 min.', 90],
     ['Stek 1 minut per sida.', 1],
     ['Låt jäsa 1 timme. Grädda sedan 10 minuter.', 60],
+    ['La det koke i 1 time og 15 minutter.', 75],
+    ['Stek i 2 timer.', 120],
+    ['La deigen heve i en time.', 60],
+    ['Ställ en timer på 20 minuter.', 20],
     ['Låt stå i kylen 12 timmar.', null],
     ['Vispa ihop 3 ägg med 2 dl mjölk.', null],
     ['Sätt ugnen på 200 grader.', null],

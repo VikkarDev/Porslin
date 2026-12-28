@@ -12,7 +12,7 @@ Recipes, meal planning and shopping lists for the family, on your own server.
 - Recipes, lists and the week open without signal. Changes to lists are sent when you're back online.
 - Print the week, a recipe or a list.
 - Download all recipes as a zip file.
-- English and Swedish, and [easy to translate](public/languages/README.md).
+- English, Swedish and Norwegian, and [easy to translate](public/languages/README.md).
 
 See the [roadmap](ROADMAP.md) for what comes next.
 
