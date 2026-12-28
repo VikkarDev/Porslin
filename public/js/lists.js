@@ -121,23 +121,25 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte
 
 function listPage(main, id) {
   let shownText = '';
-  let changing = null;
+  // Rows with an open form keep what's typed when the list is drawn again
+  const open = new Map();
 
   const title = h('h1');
   const left = h('p', { class: 'help', role: 'status' });
   const offline = h('p', { class: 'help', role: 'status' });
   const shown = h('div');
 
+  // Without the version. A list that's drawn again under a finger loses the tap.
+  const visible = ({ name, items }) => JSON.stringify([name, items]);
+
   function show() {
     const list = listNow(id);
     if (!list) return;
-    shownText = JSON.stringify(list);
+    shownText = visible(list);
     const { items } = list;
     document.title = `${list.name} – Porslin`;
     title.textContent = list.name;
     left.textContent = count(t.left, leftOn(items));
-    // Don't close a form someone is typing in
-    if (changing) return;
     const focused = shown.contains(document.activeElement) ? document.activeElement.id : null;
     const removeDone = () => {
       const ticked = listNow(id).items.filter(({ done }) => done);
@@ -181,14 +183,17 @@ function listPage(main, id) {
     // Avoids screen readers repeating it
     if (offline.textContent !== text) offline.textContent = text;
     if (problem && !text) say(errorText(problem));
-    if (JSON.stringify(listNow(id)) !== shownText) show();
+    const typing = [...open.values()].some((row) => row.contains(document.activeElement));
+    const now = listNow(id);
+    if (now && !typing && visible(now) !== shownText) show();
   }
 
   function itemRow(item) {
     const { id, done } = item;
+    if (open.has(id)) return open.get(id);
     const parsed = parseIngredient(item.text);
-    const open = () => {
-      changing = id;
+    const edit = () => {
+      open.set(id, row);
       row.replaceChildren(changeForm(item));
       row.querySelector('input').focus();
     };
@@ -201,7 +206,7 @@ function listPage(main, id) {
         tick({ id: `tick ${id}`, checked: done, onchange: (event) => change({ do: 'done', id, done: event.target.checked }) }),
         h('span', {}, nameAndAmount(parsed)),
       ),
-      h('button', { id: `change ${id}`, class: 'dots', 'aria-label': fill(t.changeItem, { name: parsed.name }), onclick: open }, '•••'),
+      h('button', { id: `change ${id}`, class: 'dots', 'aria-label': fill(t.changeItem, { name: parsed.name }), onclick: edit }, '•••'),
     );
     return row;
   }
@@ -209,7 +214,7 @@ function listPage(main, id) {
   function changeForm(item) {
     const { id, text, section } = item;
     const close = () => {
-      changing = null;
+      open.delete(id);
       show();
       document.getElementById(`change ${id}`)?.focus();
     };
