@@ -1,20 +1,36 @@
-// #lists, #lists/new, #lists/7, #lists/7/edit
+// #lists, #lists/new, #lists/prices, #lists/prices/shop/new, #lists/prices/shop/2, #lists/7, #lists/7/edit, #lists/7/prices, #lists/7/shop, #lists/7/shop/new, #lists/7/shop/2
+import { addCosts, allPricesPage, costLine, number, oneOfEach, priceInput, pricesHelp, toPrice } from './costs.js';
 import { addUp, amountText, ingredientKey, parseIngredient, toBuy } from './ingredients.js';
-import { addChanges, canWait, forget, isWaiting, listNow, showKept, sync } from './offline.js';
-import { api, confirmSection, count, errorText, field, fill, form, h, language, leaveTo, picker, portionsRow, printButton, say, t, tick } from './page.js';
+import { addChanges, canWait, forget, isWaiting, listNow, loadPrices, pricesNow, showKept, sync } from './offline.js';
+import { api, confirmSection, count, currencySign, errorText, field, fill, form, h, language, leaveTo, money, picker, portionsRow, printButton, say, showPrices, t, tick } from './page.js';
+import { costOf } from './prices.js';
+import { swipe } from './swipe.js';
 
-export async function showLists(main, id, action) {
+export async function showLists(main, id, action, shop) {
   try {
     if (id === 'new') formPage(main, (await api('GET', 'family')).people);
     else if (!id) await overview(main);
+    else if (!showPrices && id === 'prices') leaveTo('lists');
+    else if (!showPrices && ['prices', 'shop'].includes(action)) leaveTo(`lists/${id}`);
+    else if (id === 'prices' && action) {
+      await loadPrices();
+      shopPage(main, pricesNow().shops, shop, 'lists/prices', 'lists/prices', loadPrices);
+    } else if (id === 'prices') {
+      swipe(main, { right: () => (location.hash = 'lists') });
+      await allPricesPage(main, topOf(h('a', { class: 'button main', href: '#lists/prices/shop/new' }, t.addShop), 'prices'));
+    }
     else if (action === 'edit') {
       const [{ people }, { members }, list] = await Promise.all(
         ['family', `lists/${Number(id)}/members`, `lists/${Number(id)}`].map((path) => api('GET', path)),
       );
       formPage(main, people, { ...list, members });
     } else {
-      if (!listNow(Number(id))) await sync(Number(id));
-      listPage(main, Number(id));
+      if (!listNow(Number(id)) || shop) await sync(Number(id));
+      if (action === 'shop' && shop) {
+        // If this fails the list page asks again
+        const update = () => sync(Number(id)).catch(() => {});
+        shopPage(main, listNow(Number(id)).shops, shop, `lists/${id}`, `lists/${id}/shop`, update);
+      } else ({ prices: pricesPage, shop: shopsPage }[action] ?? listPage)(main, Number(id));
     }
   } catch (problem) {
     main.replaceChildren(h('p', { class: 'error', role: 'alert' }, errorText(problem)));
@@ -26,13 +42,27 @@ function nameAndAmount(ingredient) {
   return amount ? `${ingredient.name}, ${amount}` : ingredient.name;
 }
 
+// The heading with a button, and the tabs
+const topOf = (button, chosen) => [
+  h('div', { class: 'top' }, h('h1', {}, t.lists), button),
+  showPrices
+    ? h(
+        'div',
+        { class: 'tabs' },
+        h('a', { href: '#lists', 'aria-current': chosen === 'lists' ? 'page' : undefined }, t.lists),
+        h('a', { href: '#lists/prices', 'aria-current': chosen === 'prices' ? 'page' : undefined }, t.prices),
+      )
+    : '',
+];
+
 async function overview(main) {
+  if (showPrices) swipe(main, { left: () => (location.hash = 'lists/prices') });
   const answer = await showKept('lists', 'lists', ({ lists }) => {
     main.replaceChildren();
     overviewPage(main, lists);
   });
   if (!answer) {
-    main.firstChild.after(h('p', { class: 'help', role: 'status' }, t.offline));
+    main.querySelector('.tabs').after(h('p', { class: 'help offline', role: 'status' }, t.offline));
     return;
   }
   // Fetch them all now so they're there offline
@@ -46,7 +76,7 @@ const leftOn = (items) => items.filter(({ done }) => !done).length;
 function overviewPage(main, lists) {
   const add = h('a', { class: 'button main', href: '#lists/new' }, t.newList);
   if (!lists.length) {
-    main.append(h('h1', {}, t.lists), h('div', { class: 'empty' }, h('div', { class: 'plate small' }), h('p', {}, t.noLists), add));
+    main.append(...topOf(add, 'lists'), h('div', { class: 'empty' }, h('div', { class: 'plate small' }), h('p', {}, t.noLists)));
     return;
   }
   const whose = ({ mine, owner, members }) => {
@@ -56,7 +86,7 @@ function overviewPage(main, lists) {
   };
   lists.sort((a, b) => a.name.localeCompare(b.name, language));
   main.append(
-    h('div', { class: 'top' }, h('h1', {}, t.lists), add),
+    ...topOf(add, 'lists'),
     h(
       'ul',
       { class: 'lists' },
@@ -114,6 +144,121 @@ function formPage(main, people, list) {
   }
 }
 
+const missingPrices = (items, shop) => oneOfEach(items.filter((item) => costOf(item, shop) === null));
+const costOfAll = (items, shop) => addCosts(items.map((item) => costOf(item, shop)));
+
+function pricesPage(main, id) {
+  const { items, shop, shops } = listNow(id);
+  const missing = missingPrices(items, shop);
+  const back = () => leaveTo(`lists/${id}`);
+  if (!missing.length) return back();
+  const sign = currencySign();
+  main.append(
+    h('h1', {}, t.prices),
+    h('p', { class: 'help' }, pricesHelp(shop, shops)),
+    form(
+      h(
+        'ul',
+        { class: 'rows prices' },
+        missing.map((item) => {
+          const parsed = parseIngredient(item.text);
+          return h(
+            'li',
+            {},
+            h(
+              'label',
+              {},
+              h('span', {}, parsed.name, h('span', { class: 'help' }, amountText(parsed, 1, language))),
+              h('input', { name: item.id, ...priceInput }),
+              h('span', {}, sign),
+            ),
+          );
+        }),
+      ),
+      t.save,
+      (typed) => {
+        const known = missing.filter((item) => typed[item.id]);
+        addChanges(id, known.map((item) => ({ do: 'price', id: item.id, text: item.text, price: toPrice(typed[item.id]), shop })));
+        back();
+      },
+      h('button', { type: 'button', class: 'quiet', onclick: back }, t.cancel),
+    ),
+  );
+}
+
+// What the list costs in each shop
+function shopsPage(main, id) {
+  const { items, shop: chosen, shops } = listNow(id);
+  const back = () => leaveTo(`lists/${id}`);
+  const choose = (shop) => {
+    if (shop !== chosen) addChanges(id, [{ do: 'shop', id: newId(), shop }]);
+    back();
+  };
+  main.append(
+    h('h1', {}, t.shop),
+    h('p', { class: 'help' }, t.shopHelp),
+    h(
+      'ul',
+      { class: 'items shops' },
+      shops.map((shop) => {
+        const cost = costOfAll(items, shop.id);
+        const missing = missingPrices(items, shop.id).length;
+        return h(
+          'li',
+          {},
+          h(
+            'button',
+            { class: 'item', 'aria-pressed': String(shop.id === chosen), onclick: () => choose(shop.id) },
+            h('span', {}, shop.name, missing ? h('span', { class: 'help' }, count(t.pricesMissing, missing)) : null),
+            cost === null ? null : h('span', { class: 'price' }, money(cost)),
+          ),
+          h(
+            'button',
+            { class: 'dots', 'aria-label': fill(t.changeItem, { name: shop.name }), onclick: () => (location.hash = `lists/${id}/shop/${shop.id}`) },
+            '•••',
+          ),
+        );
+      }),
+    ),
+    h('a', { class: 'button wide', href: `#lists/${id}/shop/new` }, t.addShop),
+    h('button', { class: 'wide', onclick: back }, t.cancel),
+  );
+}
+
+// `which` is "new" or a number. `back` compares shops, `home` is for when there is nothing to compare.
+function shopPage(main, shops, which, home, back, update) {
+  const shop = shops.find((one) => one.id === Number(which));
+  const unnamed = shops.some(({ name }) => !name);
+  const leave = () => leaveTo(shops.length > 1 ? back : home);
+  if (!shop && which !== 'new') return leave();
+  const name = { maxlength: 60, autocapitalize: 'sentences', autocomplete: 'off' };
+  main.append(
+    h('h1', {}, shop ? t.changeShop : t.addShop),
+    form(
+      [
+        unnamed ? field(t.shopNow, 'first', name, t.shopNowHelp) : null,
+        field(shop ? t.shopName : t.newShop, 'name', { ...name, value: shop?.name ?? '' }),
+      ],
+      t.save,
+      async (typed) => {
+        await api('POST', shop ? `shops/${shop.id}` : 'shops', typed);
+        await update();
+        leaveTo(back);
+      },
+      h('button', { type: 'button', class: 'quiet', onclick: leave }, t.cancel),
+    ),
+  );
+  if (shop && shops.length > 1) {
+    main.append(
+      confirmSection(t.removeShop, fill(t.removeShopQuestion, { name: shop.name }), async () => {
+        await api('DELETE', `shops/${shop.id}`);
+        await update();
+        leaveTo(shops.length > 2 ? back : home, fill(t.removed, { name: shop.name }));
+      }),
+    );
+  }
+}
+
 const ASK_EVERY = 3000;
 
 // crypto.randomUUID only works on https
@@ -121,25 +266,42 @@ const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte
 
 function listPage(main, id) {
   let shownText = '';
+  let shop;
   // Rows with an open form keep what's typed when the list is drawn again
   const open = new Map();
 
   const title = h('h1');
   const left = h('p', { class: 'help', role: 'status' });
   const offline = h('p', { class: 'help', role: 'status' });
+  const where = h('div', { class: 'field where', hidden: true });
+  const cost = h('p', { class: 'cost' });
   const shown = h('div');
 
+  function showCost({ items, shop, shops }) {
+    if (!showPrices) return;
+    const name = shops.find(({ id }) => id === shop)?.name;
+    where.hidden = shops.length < 2;
+    where.replaceChildren(
+      h('span', { 'aria-hidden': 'true' }, t.shop),
+      h('a', { class: 'menu', href: `#lists/${id}/shop`, 'aria-label': `${t.shop}: ${name}` }, name),
+    );
+    const missing = missingPrices(items, shop).length;
+    cost.replaceChildren(...costLine(costOfAll(items, shop), missing, missing && `#lists/${id}/prices`));
+  }
+
   // Without the version. A list that's drawn again under a finger loses the tap.
-  const visible = ({ name, items }) => JSON.stringify([name, items]);
+  const visible = ({ name, items, shop, shops }) => JSON.stringify([name, items, shop, shops]);
 
   function show() {
     const list = listNow(id);
     if (!list) return;
     shownText = visible(list);
     const { items } = list;
+    shop = list.shop;
     document.title = `${list.name} – Porslin`;
     title.textContent = list.name;
     left.textContent = count(t.left, leftOn(items));
+    showCost(list);
     const focused = shown.contains(document.activeElement) ? document.activeElement.id : null;
     const removeDone = () => {
       const ticked = listNow(id).items.filter(({ done }) => done);
@@ -192,6 +354,8 @@ function listPage(main, id) {
     const { id, done } = item;
     if (open.has(id)) return open.get(id);
     const parsed = parseIngredient(item.text);
+    const price = showPrices ? costOf(item, shop) : null;
+    const removeIt = () => remove([item], fill(t.removed, { name: parsed.name }));
     const edit = () => {
       open.set(id, row);
       row.replaceChildren(changeForm(item));
@@ -199,20 +363,26 @@ function listPage(main, id) {
     };
     const row = h(
       'li',
-      { class: done ? 'done' : undefined },
+      { class: done ? 'done' : undefined, 'data-swipe': t.remove },
       h(
         'label',
         { class: 'check' },
         tick({ id: `tick ${id}`, checked: done, onchange: (event) => change({ do: 'done', id, done: event.target.checked }) }),
         h('span', {}, nameAndAmount(parsed)),
       ),
+      price === null ? null : h('span', { class: 'help price' }, money(price)),
       h('button', { id: `change ${id}`, class: 'dots', 'aria-label': fill(t.changeItem, { name: parsed.name }), onclick: edit }, '•••'),
     );
+    swipe(row, { left: removeIt });
     return row;
   }
 
   function changeForm(item) {
     const { id, text, section } = item;
+    // Someone else may choose another shop while this is open
+    const here = shop;
+    const cost = costOf(item, here);
+    const price = cost === null ? '' : number(cost);
     const close = () => {
       open.delete(id);
       show();
@@ -222,12 +392,14 @@ function listPage(main, id) {
       [
         field(t.item, 'text', { value: text, maxlength: 200, autocomplete: 'off' }),
         picker(t.section, { name: 'section' }, Object.entries(t.sections).map(([value, name]) => ({ value, name })), section),
+        showPrices ? field(`${t.price} (${currencySign()})`, 'price', { ...priceInput, value: price, required: false }, t.priceHelp) : '',
       ],
       t.save,
       (typed) => {
         const changes = [];
         if (typed.text.trim() && typed.text.trim() !== text) changes.push({ do: 'text', id, text: typed.text.trim() });
         if (typed.section !== section) changes.push({ do: 'section', id, section: typed.section });
+        if (showPrices && typed.price !== price) changes.push({ do: 'price', id, text: typed.text.trim() || text, price: toPrice(typed.price), shop: here });
         close();
         if (changes.length) change(...changes);
       },
@@ -274,6 +446,8 @@ function listPage(main, id) {
       h('button', { class: 'main' }, t.add),
     ),
     offline,
+    where,
+    cost,
     shown,
     printButton(),
   );

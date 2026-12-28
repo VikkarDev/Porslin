@@ -2,6 +2,7 @@
 import { amountText, ingredientsIn, minutesIn } from './ingredients.js';
 import { keyFor } from './offline.js';
 import { fill, h, icon, keepScreenOn, language, leaveTo, say, t } from './page.js';
+import { swipe } from './swipe.js';
 
 const CLOCK = 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18';
 const SIZES = [2.4, 2.1, 1.8, 1.5];
@@ -252,6 +253,12 @@ export function cookingPage(main, recipe, steps, ingredients, times) {
   );
   show(step);
   run();
+  // The last step doesn't close with a swipe, and going back from the ingredients is a button
+  const turn = (by) => (reset) => {
+    if (!all && steps[step + by]) show(step + by);
+    reset();
+  };
+  swipe(page, { left: turn(1), right: turn(-1) });
   new ResizeObserver(fit).observe(page);
   if (navigator.wakeLock) keepScreenOn(() => true, () => say(t.screenFailed))();
 }

@@ -24,6 +24,35 @@ export const fill = (text, values) => text.replace(/\{(\w+)\}/g, (all, key) => v
 
 export const count = (forms, n) => fill(forms[new Intl.PluralRules(language).select(n)] ?? forms.other, { n });
 
+let currency;
+// The admin can turn off everything about prices
+export let showPrices = true;
+export function setPrices(code, show) {
+  currency = code;
+  showPrices = show;
+}
+
+const moneyFormat = (digits, code = currency) =>
+  new Intl.NumberFormat(language, {
+    style: 'currency',
+    currency: code,
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+export const currencySign = (code) => moneyFormat(0, code).formatToParts(0).find(({ type }) => type === 'currency').value;
+
+// Rounded from 10 and up, unless `exact`
+export function money(value, exact) {
+  const cents = Math.round(value * 100);
+  const parts = moneyFormat((exact || cents < 1000) && cents % 100 ? 2 : 0).formatToParts(cents / 100);
+  const sign = currencySign();
+  // "98 kr" in every language, English would say "kr 98"
+  const last = /^\p{L}+$/u.test(sign);
+  const text = parts.filter(({ type }) => !last || type !== 'currency').map((part) => part.value).join('').trim();
+  return last ? `${text}\u00a0${sign}` : text;
+}
+
 // Children are always added as text, never HTML
 export function h(tag, props = {}, ...children) {
   const element = document.createElement(tag);
@@ -183,12 +212,12 @@ export function form(fields, button, send, extra) {
 
 export const searchText = ({ title, ingredients, tags }) => `${title}\n${ingredients}\n${tags}`.toLowerCase();
 export const wordsIn = (search) => search.toLowerCase().split(/\s+/);
-export const searchField = (value, onsearch) =>
+export const searchField = (value, onsearch, label = t.searchRecipes) =>
   h('input', {
     type: 'search',
     value,
-    placeholder: t.searchRecipes,
-    'aria-label': t.searchRecipes,
+    placeholder: label,
+    'aria-label': label,
     autocomplete: 'off',
     oninput: (event) => onsearch(event.target.value),
   });

@@ -1,13 +1,17 @@
-// #week, #week/2027-01-04, #week/2027-01-04/dinner (or lunch, list)
+// #week, #week/2027-01-04, #week/2027-01-04/dinner (or lunch, list, prices)
+import { addCosts, costLine, ingredientPricesPage, oneOfEach } from './costs.js';
 import { addDays, mondayOf, today, weekNumber } from './dates.js';
 import { addToListPage } from './lists.js';
-import { forget, showKept } from './offline.js';
-import { api, errorText, field, fill, form, h, language, leaveTo, picker, printButton, say, searchField, searchText, t, wordsIn } from './page.js';
+import { forget, loadPrices, pricesNow, showKept } from './offline.js';
+import { api, count, errorText, field, fill, form, h, language, leaveTo, money, picker, printButton, say, searchField, searchText, t, wordsIn } from './page.js';
+import { costsIn } from './prices.js';
+import { swipe } from './swipe.js';
 
 export async function showWeek(main, day, action) {
   try {
     if (action === 'lunch' || action === 'dinner') await mealPage(main, day, action);
     else if (action === 'list') await listPage(main, mondayOf(day));
+    else if (action === 'prices') await pricesPage(main, mondayOf(day));
     else await weekPage(main, day);
   } catch (problem) {
     main.replaceChildren(h('p', { class: 'error', role: 'alert' }, errorText(problem)));
@@ -17,6 +21,9 @@ export async function showWeek(main, day, action) {
 const show = (options) => new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' });
 const dates = (monday) => show({ day: 'numeric', month: 'long' }).formatRange(Date.parse(monday), Date.parse(addDays(monday, 6)));
 const weekName = (monday) => fill(t.weekNumber, { n: weekNumber(monday) });
+const timesFor = ({ portions, makes }, eaten) => (makes === 'pieces' ? 1 : eaten / portions);
+// Also how many the week was last added to a list for
+const usualPortions = () => Number(localStorage.getItem('portions')) || 4;
 const load = async (monday) => (await api('GET', `week?from=${monday}`)).meals;
 
 // The biggest text that keeps the week on one printed page.
@@ -31,7 +38,13 @@ export function printSize(dishes) {
 async function weekPage(main, day) {
   async function draw() {
     const monday = mondayOf(day || today());
-    const answer = await showKept(`week ${monday}`, `week?from=${monday}`, ({ meals }) => paint(monday, meals));
+    const newPrices = loadPrices();
+    let shown;
+    const answer = await showKept(`week ${monday}`, `week?from=${monday}`, ({ meals }) => {
+      shown = meals;
+      paint(monday, meals);
+    });
+    newPrices.then((changed) => changed && main.isConnected && paint(monday, shown));
     if (!answer && !main.querySelector('.offline')) main.firstChild.after(h('p', { class: 'help offline', role: 'status' }, t.offline));
     const lastWeek = addDays(mondayOf(today()), -7);
     forget((key) => key.startsWith('week ') && key < `week ${lastWeek}`);
@@ -40,7 +53,11 @@ async function weekPage(main, day) {
   function paint(monday, meals) {
     if (main.isConnected) document.title = `${weekName(monday)} – Porslin`;
     const arrow = (days, name, label) => h('a', { class: `button round ${name}`, href: `#week/${addDays(monday, days)}`, 'aria-label': label });
-    const days = h('ul', { class: 'days' }, [0, 1, 2, 3, 4, 5, 6].map((n) => dayRow(addDays(monday, n), meals)));
+    const known = pricesNow();
+    const costs = new Map(meals.filter(({ recipe }) => recipe).map((meal) => [meal, costsIn(meal.ingredients, known)]));
+    const total = addCosts([...costs].map(([meal, own]) => costOfMeal(meal, own)));
+    const missing = missingIn([...costs.values()].flat());
+    const days = h('ul', { class: 'days' }, [0, 1, 2, 3, 4, 5, 6].map((n) => dayRow(addDays(monday, n), meals, costs)));
     days.style.setProperty('--print-size', `${printSize(meals.map(({ name }) => name))}pt`);
     main.replaceChildren(
       h(
@@ -50,12 +67,21 @@ async function weekPage(main, day) {
         h('div', {}, h('h1', {}, weekName(monday)), h('p', { class: 'help' }, dates(monday))),
         arrow(7, 'next', t.nextWeek),
       ),
+      h(
+        'p',
+        { class: 'cost' },
+        known.prices.length && costs.size
+          ? costLine(total, missing, missing && `#week/${monday}/prices`, count(t.portionsEach, usualPortions()))
+          : [],
+      ),
       days,
       ...(meals.some(({ recipe }) => recipe) ? [h('a', { class: 'button main wide', href: `#week/${monday}/list` }, t.weekToList)] : []),
       printButton(),
     );
   }
   await draw();
+  const go = (days) => () => (location.hash = `week/${addDays(mondayOf(day || today()), days)}`);
+  swipe(main, { left: go(7), right: go(-7) });
 
   // Home screen apps can stay open for days
   document.addEventListener('visibilitychange', function again() {
@@ -64,7 +90,21 @@ async function weekPage(main, day) {
   });
 }
 
-function dayRow(day, meals) {
+const missingIn = (costs) => oneOfEach(costs.filter(({ cost }) => cost === null)).length;
+
+function costOfMeal(meal, costs) {
+  const whole = addCosts(costs.map(({ cost }) => cost));
+  return whole && whole * timesFor(meal, usualPortions());
+}
+
+function mealCost(meal, costs) {
+  const price = costOfMeal(meal, costs);
+  const missing = missingIn(costs);
+  if (price === null) return null;
+  return h('span', { class: 'help price' }, missing ? fill(t.priceAndMissing, { price: money(price), n: missing }) : money(price));
+}
+
+function dayRow(day, meals, costs) {
   const name = show({ weekday: 'long' }).format(Date.parse(day));
   const planned = meals.filter((meal) => meal.day === day);
   const hasLunch = planned.some(({ meal }) => meal === 'lunch');
@@ -77,9 +117,17 @@ function dayRow(day, meals) {
     h(
       'div',
       {},
-      planned.map(({ meal, recipe, name: dish }) =>
-        h('p', {}, recipe ? h('a', { href: `#recipes/${recipe}` }, dish) : dish, hasLunch ? h('span', { class: 'help' }, t[meal]) : null),
-      ),
+      planned.map((one) => {
+        const { meal, recipe, name: dish } = one;
+        return h(
+          'p',
+          {},
+          recipe ? h('a', { href: `#recipes/${recipe}` }, dish) : dish,
+          ' ',
+          recipe ? mealCost(one, costs.get(one)) : null,
+          hasLunch ? h('span', { class: 'help' }, t[meal]) : null,
+        );
+      }),
       planned.length ? null : h('a', { class: 'choose', href: change, 'aria-label': `${t.chooseDish}, ${name}` }, t.chooseDish),
     ),
     planned.length ? h('a', { class: 'choose', href: change, 'aria-label': fill(t.changeItem, { name }) }, t.change) : null,
@@ -159,10 +207,16 @@ async function listPage(main, monday) {
   await addToListPage(
     main,
     weekName(monday),
-    (eaten) => planned.map(({ ingredients, portions, makes }) => ({ ingredients, times: makes === 'pieces' ? 1 : eaten / portions })),
+    (eaten) => planned.map((meal) => ({ ingredients: meal.ingredients, times: timesFor(meal, eaten) })),
     `week/${monday}`,
     true,
   );
+}
+
+async function pricesPage(main, monday) {
+  const [meals] = await Promise.all([load(monday), loadPrices()]);
+  const ingredients = meals.filter(({ recipe }) => recipe).map((meal) => meal.ingredients);
+  ingredientPricesPage(main, ingredients.join('\n'), `week/${monday}`, true);
 }
 
 // Pick a day for a recipe, from today to the end of next week

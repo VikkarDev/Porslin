@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { addUp, amountText, ingredientsIn, minutesIn, parseIngredient, toBuy } from '../public/js/ingredients.js';
+import { sizeOf } from '../public/js/prices.js';
 import { sectionGuesser } from '../src/sections.js';
 
 const PUBLIC = new URL('../public/', import.meta.url);
@@ -10,7 +11,7 @@ const files = readdirSync(new URL('languages/', PUBLIC)).filter((file) => file.e
 const english = JSON.parse(read('languages/en.json'));
 
 const braces = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
-const COUNTED = ['portions', 'pieces', 'portionsEach', 'left', 'itemsAdded', 'itemsRemoved'];
+const COUNTED = ['portions', 'pieces', 'portionsEach', 'left', 'pricesMissing', 'itemsAdded', 'itemsRemoved'];
 const PLURAL = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 for (const file of files) {
@@ -31,6 +32,9 @@ for (const file of files) {
     };
     compare(own, english, '');
     for (const key of COUNTED) if (own[key]) assert.ok(own[key].other, `${key} needs "other"`);
+    const units = (own.units ?? english.units).split(', ');
+    for (const unit of units) assert.equal(sizeOf(`1 ${unit} x`).name, 'x', `the unit "${unit}" isn't in ingredients.js`);
+    assert.equal(units.filter((unit) => !sizeOf(`1 ${unit} x`).unit).length, 1, 'units needs one word for pieces');
   });
 }
 

@@ -14,7 +14,7 @@ export function sectionGuesser(texts) {
     const name = ` ${itemKey(text).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
     let best = '';
     for (const word of sections.keys()) {
-      // Match word endings (vispgrädde -> grädde), but not for short words (frost -> ost)
+      // Match word endings (buttermilk -> milk), but not for short words (foil -> oil)
       const start = word.length > 3 ? '' : ' ';
       const found = name.includes(`${start}${word} `) || name.includes(`${start}${word}s `);
       if (found && word.length > best.length) best = word;

@@ -67,6 +67,30 @@ const migrations = [
   `ALTER TABLE recipes ADD COLUMN crop TEXT NOT NULL DEFAULT '1 50 50';`,
   // What the number in `portions` counts: portions or pieces
   `ALTER TABLE recipes ADD COLUMN makes TEXT NOT NULL DEFAULT 'portions';`,
+  `CREATE TABLE prices (
+     shop INTEGER NOT NULL DEFAULT 1,
+     name TEXT NOT NULL,
+     unit TEXT NOT NULL,
+     amount REAL NOT NULL,
+     price REAL NOT NULL,
+     PRIMARY KEY (shop, name, unit)
+   ) STRICT;`,
+  // The first shop has no name until there are two. Lists are bumped so phones fetch them again.
+  `CREATE TABLE shops (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     name TEXT NOT NULL
+   ) STRICT;
+   INSERT INTO shops (id, name) VALUES (1, '');
+   CREATE INDEX prices_name ON prices(name);
+   ALTER TABLE lists ADD COLUMN shop INTEGER NOT NULL DEFAULT 1;
+   UPDATE lists SET version = version + 1;`,
+  // As typed, "1 burk krossade tomater"
+  `ALTER TABLE prices ADD COLUMN text TEXT NOT NULL DEFAULT '';`,
+  // For the whole family
+  `CREATE TABLE settings (
+     name TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   ) STRICT;`,
 ];
 
 export function openDb(dataDir) {

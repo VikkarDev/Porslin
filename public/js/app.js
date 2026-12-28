@@ -1,7 +1,8 @@
-import { api, confirmSection, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, t } from './page.js';
+import { api, confirmSection, currencySign, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, setPrices, t, tick } from './page.js';
 import { alarm, stopTimers } from './cooking.js';
 import { showLists } from './lists.js';
-import { forget, keyFor, setOwner, showRecipesKept, syncAll } from './offline.js';
+import { forget, keyFor, loadPrices, setOwner, showRecipesKept, syncAll } from './offline.js';
+import { CURRENCIES } from './prices.js';
 import { showRecipes } from './recipes.js';
 import { showWeek } from './week.js';
 
@@ -13,6 +14,8 @@ let setup = false;
 
 let languages = [];
 let passwordMin;
+let currency;
+let prices;
 let version;
 // Picked on the login page, saved to the account after login
 let pickedAtLogin;
@@ -38,6 +41,49 @@ function languageMenu(onpick) {
   );
 }
 
+const keepAnswer = () => localStorage.setItem('me', JSON.stringify({ user, setup, languages, passwordMin, currency, prices, version }));
+
+// Only for the admin, the whole family shares the prices
+function pricesSection() {
+  const names = new Intl.DisplayNames(language, { type: 'currency' });
+  const nameOf = (code) => {
+    const name = names.of(code);
+    return `${name[0].toLocaleUpperCase(language)}${name.slice(1)} (${currencySign(code)})`;
+  };
+  async function save() {
+    const wanted = { currency: menu.querySelector('select').value, prices: box.checked };
+    try {
+      await api('POST', 'settings', wanted);
+      ({ currency, prices } = wanted);
+      setPrices(currency, prices);
+      keepAnswer();
+      if (prices) loadPrices();
+    } catch (problem) {
+      menu.querySelector('select').value = currency;
+      box.checked = prices;
+      say(errorText(problem));
+    }
+    menu.hidden = !box.checked;
+  }
+  const box = tick({ role: 'switch', checked: prices, 'aria-describedby': 'priceshelp', onchange: save });
+  const menu = picker(
+    t.currency,
+    { onchange: save, 'aria-describedby': 'currencyhelp' },
+    CURRENCIES.map((value) => ({ value, name: nameOf(value) })),
+    currency,
+  );
+  menu.append(h('p', { class: 'help', id: 'currencyhelp' }, t.currencyHelp));
+  menu.hidden = !prices;
+  return h(
+    'section',
+    {},
+    h('h2', {}, t.prices),
+    h('label', { class: 'switch' }, t.showPrices, box),
+    h('p', { class: 'help', id: 'priceshelp' }, t.showPricesHelp),
+    menu,
+  );
+}
+
 // Start from the saved user so the app opens offline, then ask the server
 async function start() {
   const kept = localStorage.getItem('me');
@@ -48,12 +94,16 @@ async function start() {
   } catch (problem) {
     if (!kept) throw problem;
   }
+  if (user) loadPrices();
   // The recipe page does this itself
   if (user && location.hash.length > 1 && location.hash !== '#recipes') showRecipesKept(null, () => {}).catch(() => {});
 }
 
 async function use(answer) {
   ({ user, setup, languages, passwordMin, version } = answer);
+  // Phones may have kept an answer from before there were prices
+  ({ currency = 'SEK', prices = true } = answer);
+  setPrices(currency, prices);
   if (user) {
     setOwner(user);
     localStorage.setItem('me', JSON.stringify(answer));
@@ -142,7 +192,7 @@ async function showAccount(main) {
           await api('POST', 'me/language', { language: code });
           await setLanguage(code);
           user.language = code;
-          localStorage.setItem('me', JSON.stringify({ user, setup, languages, passwordMin, version }));
+          keepAnswer();
         }),
         picker(
           t.theme,
@@ -151,6 +201,7 @@ async function showAccount(main) {
           localStorage.getItem('theme') ?? '',
         ),
       ),
+      user.admin ? pricesSection() : null,
       family,
       h(
         'section',

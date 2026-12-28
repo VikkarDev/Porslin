@@ -9,7 +9,7 @@ import { fresh } from './helpers.js';
 
 const page = (...blocks) =>
   `<!doctype html><html><head>${blocks.map((block) => `<script type="application/ld+json">${typeof block === 'string' ? block : JSON.stringify(block)}</script>`).join('')}</head></html>`;
-const SOUP = { '@type': 'Recipe', name: 'Soppa', recipeYield: '6 portioner', recipeIngredient: ['3 dl linser', '1 lök'], recipeInstructions: 'Koka.' };
+const SOUP = { '@type': 'Recipe', name: 'Soup', recipeYield: '6 servings', recipeIngredient: ['3 dl lentils', '1 jalapeño'], recipeInstructions: 'Boil.' };
 const local = (address) => address === '127.0.0.1';
 
 test('only addresses on the open internet are allowed', () => {
@@ -68,20 +68,20 @@ test('a page is read through redirects and compression, but never without limits
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => server.close());
   const get = (path) => fetchPage(`http://127.0.0.1:${server.address().port}${path}`, local);
-  for (const path of ['/recipe', '/gzip', '/latin', '/moved']) assert.equal(readRecipe((await get(path)).html).ingredients, '3 dl linser\n1 lök', path);
+  for (const path of ['/recipe', '/gzip', '/latin', '/moved']) assert.equal(readRecipe((await get(path)).html).ingredients, '3 dl lentils\n1 jalapeño', path);
   for (const path of ['/loop', '/inside', '/file', '/big', '/bomb', '/broken', '/cut', '/image', '/gone']) {
     await assert.rejects(get(path), { message: 'link_failed' }, path);
   }
 });
 
 test('recipes are read from the different ways sites write them', () => {
-  assert.deepEqual(readRecipe(page(SOUP)), { title: 'Soppa', portions: 6, makes: 'portions', ingredients: '3 dl linser\n1 lök', steps: 'Koka.', image: '' });
+  assert.deepEqual(readRecipe(page(SOUP)), { title: 'Soup', portions: 6, makes: 'portions', ingredients: '3 dl lentils\n1 jalapeño', steps: 'Boil.', image: '' });
   const steps = (recipeInstructions) => readRecipe(page({ ...SOUP, recipeInstructions })).steps;
-  assert.equal(steps(['Hacka.', 'Koka.']), 'Hacka.\nKoka.');
-  assert.equal(steps([{ '@type': 'HowToStep', text: 'Hacka.' }, { '@type': 'HowToStep', name: 'Koka.' }]), 'Hacka.\nKoka.');
-  assert.equal(steps([{ '@type': 'HowToSection', name: 'Sås', itemListElement: [{ text: 'Vispa.' }, { text: 'Koka.' }] }]), 'Sås:\nVispa.\nKoka.');
-  assert.equal(steps('<ol><li>Hacka l&ouml;ken.</li><li>Koka <b>l&#228;nge</b>.</li></ol>'), 'Hacka löken.\nKoka länge.');
-  assert.equal(steps('&lt;p&gt;Koka i 200&amp;deg;C&lt;/p&gt;'), 'Koka i 200°C');
+  assert.equal(steps(['Chop.', 'Boil.']), 'Chop.\nBoil.');
+  assert.equal(steps([{ '@type': 'HowToStep', text: 'Chop.' }, { '@type': 'HowToStep', name: 'Boil.' }]), 'Chop.\nBoil.');
+  assert.equal(steps([{ '@type': 'HowToSection', name: 'Sauce', itemListElement: [{ text: 'Whisk.' }, { text: 'Boil.' }] }]), 'Sauce:\nWhisk.\nBoil.');
+  assert.equal(steps('<ol><li>Chop the jalape&ntilde;o.</li><li>Saut&#233; <b>slowly</b>.</li></ol>'), 'Chop the jalapeño.\nSauté slowly.');
+  assert.equal(steps('&lt;p&gt;Bake at 200&amp;deg;C&lt;/p&gt;'), 'Bake at 200°C');
   assert.equal(steps(undefined), '');
 
   const image = (value) => readRecipe(page({ ...SOUP, image: value })).image;
@@ -101,20 +101,20 @@ test('recipes are read from the different ways sites write them', () => {
   for (const text of ['15 st', 'ca 15 st', '15-20 chokladbollar', '15 cookies', ['15', '15 stycken'], '15 pieces']) assert.equal(makes(text), '15 pieces', text);
   for (const text of [15, '15', '15 portioner', '15 stora portioner', '15 servings', ['15 portioner', '40 st']]) assert.equal(makes(text), '15 portions', text);
 
-  assert.equal(readRecipe(page('{ broken', { '@graph': [{ '@type': 'WebPage' }, { mainEntity: { ...SOUP, '@type': ['Thing', 'Recipe'] } }] })).title, 'Soppa');
-  assert.equal(readRecipe(page([SOUP])).title, 'Soppa');
-  assert.equal(readRecipe(page('{"@type":"Recipe","name":"Rad\nbrytning","recipeIngredient":["ägg"]}')).title, 'Rad brytning');
-  assert.equal(readRecipe(page(SOUP).replace('ld+json', 'ld&#x2B;json')).title, 'Soppa');
-  assert.equal(readRecipe(`<SCRIPT id=x type='application/ld+json' >${JSON.stringify(SOUP)}</SCRIPT>`).title, 'Soppa');
+  assert.equal(readRecipe(page('{ broken', { '@graph': [{ '@type': 'WebPage' }, { mainEntity: { ...SOUP, '@type': ['Thing', 'Recipe'] } }] })).title, 'Soup');
+  assert.equal(readRecipe(page([SOUP])).title, 'Soup');
+  assert.equal(readRecipe(page('{"@type":"Recipe","name":"Line\nbreak","recipeIngredient":["eggs"]}')).title, 'Line break');
+  assert.equal(readRecipe(page(SOUP).replace('ld+json', 'ld&#x2B;json')).title, 'Soup');
+  assert.equal(readRecipe(`<SCRIPT id=x type='application/ld+json' >${JSON.stringify(SOUP)}</SCRIPT>`).title, 'Soup');
 });
 
 test('the photo and link come along, but a bad photo never stops the recipe', async (t) => {
   t.mock.method(console, 'error', () => {});
   let image;
   const answers = {
-    '/short': (res) => res.writeHead(302, { location: '/recept/soppa' }).end(),
-    '/recept/soppa': (res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page({ ...SOUP, image })),
-    '/recept/soppa.jpg': (res) => res.writeHead(200, { 'content-type': 'image/jpeg' }).end('photo'),
+    '/short': (res) => res.writeHead(302, { location: '/recipes/soup' }).end(),
+    '/recipes/soup': (res) => res.writeHead(200, { 'content-type': 'text/html' }).end(page({ ...SOUP, image })),
+    '/recipes/soup.jpg': (res) => res.writeHead(200, { 'content-type': 'image/jpeg' }).end('photo'),
     '/drawing.svg': (res) => res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg/>'),
     '/page.jpg': (res) => res.writeHead(200, { 'content-type': 'text/html' }).end('login'),
     '/inside.jpg': (res) => res.writeHead(302, { location: 'http://192.168.1.1/camera.jpg' }).end(),
@@ -127,15 +127,15 @@ test('the photo and link come along, but a bad photo never stops the recipe', as
     image = value;
     return recipeFromLink(`${base}/short`, local);
   };
-  for (const good of ['soppa.jpg', '/recept/soppa.jpg', `${base}/recept/soppa.jpg`]) {
+  for (const good of ['soup.jpg', '/recipes/soup.jpg', `${base}/recipes/soup.jpg`]) {
     const { recipe, photo } = await get(good);
     assert.equal(Buffer.from(photo, 'base64').toString(), 'photo', good);
-    assert.equal(recipe.source, `${base}/recept/soppa`);
+    assert.equal(recipe.source, `${base}/recipes/soup`);
     assert.ok(!('image' in recipe));
   }
   for (const bad of [undefined, '/gone.jpg', '/drawing.svg', '/page.jpg', '/inside.jpg', 'http://192.168.1.1/camera.jpg', 'file:///etc/passwd', 'http://', 'data:image/png;base64,AAAA']) {
     const { recipe, photo } = await get(bad);
-    assert.deepEqual([recipe.title, photo], ['Soppa', undefined], bad);
+    assert.deepEqual([recipe.title, photo], ['Soup', undefined], bad);
   }
 });
 
@@ -143,9 +143,9 @@ test('pages without a recipe, or made to cause trouble', () => {
   for (const html of ['', '<p>Recipe</p>', page({ '@type': 'Recipe', name: 'Only a name' }), page(null), page(5), page({ '@type': 'RecipeCollection', recipeIngredient: [] })]) {
     assert.equal(readRecipe(html), null);
   }
-  const long = readRecipe(page({ ...SOUP, name: 'x'.repeat(500), recipeIngredient: Array(2000).fill('2 dl mjölk'), recipeInstructions: Array(2000).fill('Rör om väl i grytan.') }));
+  const long = readRecipe(page({ ...SOUP, name: 'x'.repeat(500), recipeIngredient: Array(2000).fill('2 dl milk'), recipeInstructions: Array(2000).fill('Stir the pot well.') }));
   assert.equal(long.title.length, 120);
-  assert.ok(long.ingredients.length <= 5000 && long.ingredients.endsWith('2 dl mjölk'));
+  assert.ok(long.ingredients.length <= 5000 && long.ingredients.endsWith('2 dl milk'));
   assert.ok(long.steps.length <= 20_000);
   assert.doesNotThrow(() => readRecipe(page({ ...SOUP, name: {}, recipeIngredient: [null, {}, 5], recipeInstructions: [null, { itemListElement: [[], null] }] })));
 
@@ -161,7 +161,7 @@ test('the link page answers with an explanation, and saves nothing', async (t) =
   const { admin } = await fresh(t);
   const read = async (link) => (await admin('POST', 'recipes/read', { link })).error;
   assert.equal(await read('http://localhost:3210/'), 'link_failed');
-  assert.equal(await read('Titta! http://192.168.1.1/recept'), 'link_failed');
+  assert.equal(await read('Look! http://192.168.1.1/recipes'), 'link_failed');
   assert.equal(await read(''), 'bad_link');
   assert.equal(await read(7), 'bad_link');
   assert.deepEqual((await admin('GET', 'recipes')).recipes, []);

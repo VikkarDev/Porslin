@@ -1,15 +1,18 @@
-// #recipes, #recipes/new, #recipes/7, #recipes/7/edit, #recipes/7/cook/6 (6 portions), #recipes/7/list/6, #recipes/7/plan (or plan/lunch)
+// #recipes, #recipes/new, #recipes/7, #recipes/7/edit, #recipes/7/cook/6 (6 portions), #recipes/7/list/6, #recipes/7/plan (or plan/lunch), #recipes/7/prices
 import { cookingPage } from './cooking.js';
+import { addCosts, costLine, ingredientPricesPage, oneOfEach } from './costs.js';
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
-import { draftKeyFor, keyFor, showRecipesKept } from './offline.js';
-import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, portionsRow, printButton, say, searchField, searchText, t, tick, wordsIn } from './page.js';
+import { draftKeyFor, keyFor, loadPrices, pricesNow, showRecipesKept } from './offline.js';
+import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, money, portionsRow, printButton, say, searchField, searchText, t, tick, wordsIn } from './page.js';
+import { costsIn } from './prices.js';
 import { planPage } from './week.js';
 
 export async function showRecipes(main, id, action, detail) {
   try {
     if (id === 'new') formPage(main, null, await knownTags());
-    else if (!id || !['edit', 'list', 'plan'].includes(action)) {
+    else if (!id || !['edit', 'list', 'plan', 'prices'].includes(action)) {
+      const newPrices = id && loadPrices();
       const online = await showRecipesKept(Number(id), (found) => {
         // Not while someone is searching or pressing buttons
         if (!main.isConnected || main.contains(document.activeElement)) return;
@@ -18,7 +21,7 @@ export async function showRecipes(main, id, action, detail) {
         else if (action === 'cook' && stepsOf(found).length) {
           const ingredients = lines(found.ingredients).map(parseIngredient);
           cookingPage(main, found, stepsOf(found), ingredients, (Number(detail) || found.portions) / found.portions);
-        } else recipePage(main, found);
+        } else recipePage(main, found, newPrices);
       });
       if (!online) main.querySelector(id ? '.portions' : '[type=search]')?.before(h('p', { class: 'help offline', role: 'status' }, t.offline));
     } else {
@@ -28,6 +31,9 @@ export async function showRecipes(main, id, action, detail) {
         const wanted = Number(detail) || recipe.portions;
         const about = `${recipe.title}, ${count(t[recipe.makes], wanted)}`;
         await addToListPage(main, about, () => [{ ingredients: recipe.ingredients, times: wanted / recipe.portions }], `recipes/${recipe.id}`);
+      } else if (action === 'prices') {
+        await loadPrices();
+        ingredientPricesPage(main, recipe.ingredients, `recipes/${recipe.id}`);
       } else await planPage(main, recipe, detail === 'lunch' ? 'lunch' : 'dinner');
     }
   } catch (problem) {
@@ -155,7 +161,7 @@ function crossingOff({ id, version }) {
 
 const PENCIL = 'M4 20l1-4.500L16 4.500l3.500 3.500L8.500 19zM13.500 7l3.500 3.500';
 
-function recipePage(main, recipe) {
+function recipePage(main, recipe, newPrices) {
   document.title = `${recipe.title} – Porslin`;
   const row = crossingOff(recipe);
   const ingredients = h('ul', { class: 'rows' });
@@ -164,7 +170,31 @@ function recipePage(main, recipe) {
   const cook = h('a', { class: 'button main cook' }, t.cook);
   const toList = h('a', { class: 'button' }, t.toList);
 
-  const show = (portions) => {
+  const cost = h('p', { class: 'cost' });
+  let portions = recipe.portions;
+  function showCost() {
+    const known = pricesNow();
+    const costs = costsIn(recipe.ingredients, known);
+    const missing = oneOfEach(costs.filter((one) => one.cost === null)).length;
+    const whole = addCosts(costs.map((one) => one.cost));
+    const price = money((whole ?? 0) / recipe.portions);
+    cost.replaceChildren(
+      // Nothing about costs until someone has typed a price
+      ...(known.prices.length && costs.length
+        ? costLine(
+            whole && (whole * portions) / recipe.portions,
+            missing,
+            `#recipes/${recipe.id}/prices`,
+            fill(recipe.makes === 'pieces' ? t.perPiece : t.perPortion, { price }),
+          )
+        : []),
+    );
+  }
+  newPrices.then((changed) => changed && showCost());
+
+  const show = (chosen) => {
+    portions = chosen;
+    showCost();
     cook.href = `#recipes/${recipe.id}/cook/${portions}`;
     toList.href = `#recipes/${recipe.id}/list/${portions}`;
     ingredients.replaceChildren(
@@ -188,6 +218,7 @@ function recipePage(main, recipe) {
       recipe.tags && h('p', { class: 'help' }, recipe.tags),
       // Recipes kept on the phone by an older version don't have `makes`
       portionsRow(t[recipe.makes ?? 'portions'], recipe.portions, show),
+      cost,
       // Phones and tablets, a computer's screen stays on anyway
       navigator.wakeLock && matchMedia('(pointer: coarse)').matches && screenSwitch(),
       steps.length && cook,

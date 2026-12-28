@@ -1,5 +1,6 @@
 // Copies of recipes, lists and weeks, plus changes that haven't been sent, in localStorage
-import { api } from './page.js';
+import { api, showPrices } from './page.js';
+import { sizeOf } from './prices.js';
 
 // Per user, phones can be shared
 let owner = null;
@@ -36,6 +37,19 @@ export async function showKept(key, path, draw) {
     if (!old || !canWait(problem)) throw problem;
     return null;
   }
+}
+
+export const pricesNow = () => (showPrices && read('prices')) || { shops: [], prices: [] };
+
+// True if they changed. Old prices are better than none, so this never fails.
+export async function loadPrices() {
+  if (!showPrices) return false;
+  const who = owner;
+  const old = JSON.stringify(read('prices'));
+  const answer = await api('GET', 'prices').catch(() => null);
+  if (!answer || owner !== who) return false;
+  write('prices', answer);
+  return JSON.stringify(answer) !== old;
 }
 
 // Several hundred recipes. Phones have room for a bit more, but unsent changes must always fit.
@@ -80,16 +94,39 @@ export const isWaiting = (list) => waitingFor(list).length > 0;
 
 // Same as `change` in src/lists.js
 function apply(items, change) {
-  const { id, text, section = 'other', done = false } = change;
-  if (change.do === 'add') return items.some((item) => item.id === id) ? items : [...items, { id, text, section, done }];
+  const { id, text, section = 'other', done = false, prices = [] } = change;
+  if (change.do === 'add') return items.some((item) => item.id === id) ? items : [...items, { id, text, section, done, prices }];
   if (change.do === 'remove') return items.filter((item) => item.id !== id);
+  if (change.do === 'price') {
+    const { price, shop } = change;
+    const known = { shop, ...sizeOf(text), price };
+    return items.map((item) => {
+      if (sizeOf(item.text).name !== known.name) return item;
+      const others = (item.prices ?? []).filter((one) => one.shop !== shop || (price !== null && one.unit !== known.unit));
+      return { ...item, prices: price === null ? others : [known, ...others] };
+    });
+  }
   return items.map((item) => (item.id === id ? { ...item, [change.do]: change[change.do] } : item));
 }
 
 // Last known list with unsent changes applied
 export function listNow(list) {
   const saved = read(`list ${list}`);
-  return saved && { ...saved, items: waitingFor(list).reduce(apply, saved.items) };
+  if (!saved) return null;
+  const changes = waitingFor(list);
+  const chosen = changes.findLast((change) => change.do === 'shop') ?? saved;
+  // Copies from before there were shops don't have `shops`
+  return { shops: [], ...saved, shop: chosen.shop, items: changes.reduce(apply, saved.items) };
+}
+
+// Everything on the lists, and the ingredients planned from `monday` on
+export function foodNow(monday) {
+  const kept = (start) => Object.keys(localStorage).filter((key) => key.startsWith(owner + start)).map((key) => key.slice((owner + start).length));
+  const weeks = kept('week ').filter((day) => day >= monday);
+  return {
+    items: kept('list ').flatMap((id) => listNow(Number(id)).items.map(({ text }) => text)),
+    ingredients: weeks.flatMap((day) => read(`week ${day}`).meals.map(({ ingredients }) => ingredients ?? '')).join('\n'),
+  };
 }
 
 export function addChanges(list, changes) {

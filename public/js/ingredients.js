@@ -1,4 +1,4 @@
-// Parses lines like "2 ½ dl mjölk" or "2-3 klyftor vitlök"
+// Parses lines like "2 ½ dl milk" or "2-3 cloves garlic"
 
 // Swedish first, then English and Norwegian. Unknown units end up in the name.
 const MEASURES = 'g gram hg kg kilo ml cl dl l liter krm tsk msk tsp tbsp cup cups oz lb lbs ts ss'.split(' ');
@@ -11,7 +11,7 @@ const UNITS = new Set([
 const FRACTIONS = { '½': 1 / 2, '¼': 1 / 4, '¾': 3 / 4, '⅓': 1 / 3, '⅔': 2 / 3 };
 
 const NUMBER = String.raw`\d{1,3}\s000|\d+\s+\d+/[1-9]\d*|\d+/[1-9]\d*|\d*\s?[½¼¾⅓⅔]|\d+(?:[.,]\d+)?`;
-// "3 % grädde" and "5-kryddapulver" don't start with an amount
+// "3 % milk" and "5-spice powder" don't start with an amount
 const LINE = new RegExp(String.raw`^(${NUMBER})(?:\s*[-–]\s*(${NUMBER}))?(?!\s*%|[\d.,/–-])\s*(.*)$`, 'u');
 
 function toNumber(text) {
@@ -85,7 +85,7 @@ export function addUp(parts) {
   return [...sums.values()].map((sum) => ({ ...sum, to: sum.to === sum.amount ? null : sum.to }));
 }
 
-// "löken", "lökarna" and "onions" are the ingredients lök and onion
+// Swedish, Norwegian and English endings, so "onions" is the ingredient "onion"
 const ENDING = /(?:arna|erna|orna|ena|ene|en|et|ar|er|or|na|es|n|t|s)$/;
 const JOINS = /[,(/&]|\s(?:och|og|eller|and|or)\s/;
 const AFTER_NAME = /\s(?:i|på|av|till|med|utan|uten|in|of|for|to|with)\s.*/;
@@ -98,23 +98,23 @@ function cut(word, ending) {
 
 function stems(word, isIngredient) {
   const stem = cut(word, ENDING);
-  // Not "grädda", that isn't about grädde
+  // Swedish "grädda" (to bake) isn't about "grädde" (cream)
   return [word, stem, isIngredient || stem !== word ? cut(stem, /[ae]$/) : stem];
 }
 
 function isAbout(said, word, isLast) {
   const forms = stems(said);
-  // "krossade tomater": the last word is what it is, the others only count if they are long, like "chicken"
+  // "crushed tomatoes": the last word is what it is, the others only count if they are long, like "chicken"
   if (!isLast) return word.length > 5 && forms.includes(word);
   const names = stems(word, true);
   return forms.some(
     (form) =>
       names.includes(form) ||
-      // färsen: blandfärs
+      // The end of a longer word, Swedish and Norwegian write words together
       (said.length > 3 && names.some((name) => name.endsWith(form))) ||
-      // vitlöken: vitlöksklyftor
+      // Or the start of one
       (form.length > 4 && word.startsWith(`${form}s`)) ||
-      // saltat: salt
+      // Swedish "saltat" (salted): salt
       said.replace(/a[dt]?e?$/, '') === word,
   );
 }

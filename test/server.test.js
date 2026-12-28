@@ -25,11 +25,11 @@ test('the admin account needs the code, and can be made only once', async (t) =>
 
 test('login works, ignores upper and lower case, and never shows the password', async (t) => {
   const { browser, admin } = await fresh(t);
-  await admin('POST', 'users', { username: 'Åsa', password: 'first password' });
+  await admin('POST', 'users', { username: 'Émile', password: 'first password' });
   const call = browser();
-  assert.equal((await call.login('Åsa', 'wrong password')).error, 'bad_login');
+  assert.equal((await call.login('Émile', 'wrong password')).error, 'bad_login');
   assert.equal((await call.login('nobody', 'wrong password')).error, 'bad_login');
-  const answer = await call.login(' åsa ', 'first password');
+  const answer = await call.login(' émile ', 'first password');
   assert.equal(answer.status, 200);
   assert.match(answer.set, /HttpOnly; SameSite=Lax/);
   assert.deepEqual(Object.keys((await call('GET', 'me')).user), ['id', 'username', 'admin', 'language']);
@@ -107,7 +107,7 @@ test('the shortest password can be chosen', async (t) => {
   assert.equal((await admin('GET', 'me')).passwordMin, 8);
   assert.equal(await add('sju tkn'), 'bad_password');
   assert.equal(await add('kim12345'), 'easy_password');
-  assert.equal(await add('åtta tkn'), undefined);
+  assert.equal(await add('naïve pw'), undefined);
 });
 
 const run = (file, env) =>
@@ -199,7 +199,7 @@ test('a new password or a removed account logs that person out', async (t) => {
   assert.equal((await admin('DELETE', 'users/1')).error, 'not_yourself');
 });
 
-const SOUP = { title: ' Soppa ', portions: 4, ingredients: '1 l vatten\r\n2 morötter', steps: 'Koka.' };
+const SOUP = { title: ' Soup ', portions: 4, ingredients: '1 l water\r\n2 carrots', steps: 'Boil.' };
 const JPEG = Buffer.from('ffd8ffe000104a464946', 'hex');
 
 test('the whole family can add, read, change and delete recipes', async (t) => {
@@ -210,11 +210,11 @@ test('the whole family can add, read, change and delete recipes', async (t) => {
 
   const { id, version } = await admin('POST', 'recipes', SOUP);
   const { recipe } = await kim('GET', `recipes/${id}`);
-  assert.deepEqual([recipe.title, recipe.portions, recipe.ingredients], ['Soppa', 4, '1 l vatten\n2 morötter']);
+  assert.deepEqual([recipe.title, recipe.portions, recipe.ingredients], ['Soup', 4, '1 l water\n2 carrots']);
 
-  assert.equal((await kim('POST', `recipes/${id}`, { ...SOUP, title: 'Kims soppa', version })).version, version + 1);
+  assert.equal((await kim('POST', `recipes/${id}`, { ...SOUP, title: 'Another soup', version })).version, version + 1);
   assert.equal((await admin('POST', `recipes/${id}`, { ...SOUP, title: 'Too late', version })).error, 'recipe_changed');
-  assert.equal((await admin('GET', 'recipes')).recipes[0].title, 'Kims soppa');
+  assert.equal((await admin('GET', 'recipes')).recipes[0].title, 'Another soup');
 
   assert.equal((await kim('DELETE', `recipes/${id}`)).status, 200);
   assert.equal((await admin('GET', `recipes/${id}`)).error, 'recipe_gone');
@@ -232,7 +232,7 @@ test('recipes are checked', async (t) => {
   assert.equal(await add({ ingredients: ['a'] }), 'bad_request');
   assert.equal(await add({ steps: 'x'.repeat(20_001) }), 'too_long');
   assert.equal(await add({ steps: 'x'.repeat(200_000) }), 'too_big');
-  assert.equal(await add({ steps: 'å'.repeat(20_000) }), undefined);
+  assert.equal(await add({ steps: 'é'.repeat(20_000) }), undefined);
 });
 
 test('recipes keep their link and tags', async (t) => {
@@ -241,21 +241,21 @@ test('recipes keep their link and tags', async (t) => {
     const { id, error } = await admin('POST', 'recipes', { ...SOUP, ...change });
     return error ?? (await admin('GET', `recipes/${id}`)).recipe;
   };
-  assert.equal((await add({ source: 'https://example.com/soppa' })).source, 'https://example.com/soppa');
+  assert.equal((await add({ source: 'https://example.com/soup' })).source, 'https://example.com/soup');
   assert.equal((await add({ source: '' })).source, null);
   for (const source of ['javascript:alert(1)', 'example.com', 'https://', 5, `https://example.com/${'x'.repeat(2000)}`]) {
     assert.equal(await add({ source }), 'bad_link');
   }
   assert.equal((await add({})).tags, '');
-  assert.equal((await add({ tags: ' Vardag,, vardag ,  snabb   mat,' })).tags, 'Vardag, snabb mat');
+  assert.equal((await add({ tags: ' Weekday,, weekday ,  fast   food,' })).tags, 'Weekday, fast food');
   assert.equal(await add({ tags: 'x'.repeat(301) }), 'too_long');
   assert.equal(await add({ tags: ['a'] }), 'bad_request');
 
   // An older page doesn't know about these
-  const { id, version } = await add({ source: 'https://example.com/', tags: 'vardag' });
+  const { id, version } = await add({ source: 'https://example.com/', tags: 'weekday' });
   await admin('POST', `recipes/${id}`, { ...SOUP, version });
   const { recipe } = await admin('GET', `recipes/${id}`);
-  assert.deepEqual([recipe.source, recipe.tags], ['https://example.com/', 'vardag']);
+  assert.deepEqual([recipe.source, recipe.tags], ['https://example.com/', 'weekday']);
   await admin('POST', `recipes/${id}`, { ...SOUP, source: '', tags: '', version: recipe.version });
   assert.deepEqual((await admin('GET', `recipes/${id}`)).recipe.source, null);
 });
@@ -311,7 +311,7 @@ test('all recipes can be downloaded', async (t) => {
   const files = async () => unzip(await admin('GET', 'recipes/download'));
   assert.deepEqual(await files(), {});
 
-  const { id } = await admin('POST', 'recipes', { ...SOUP, title: '../Köttfärs: "snabb" ...', tags: 'vardag, snabbt', source: 'https://example.com/' });
+  const { id } = await admin('POST', 'recipes', { ...SOUP, title: '../Sauté: "quick" ...', tags: 'weekday, quick', source: 'https://example.com/' });
   await admin('POST', `recipes/${id}/photo`, JPEG);
   const lost = await admin('POST', 'recipes', SOUP);
   await admin('POST', `recipes/${lost.id}/photo`, JPEG);
@@ -320,12 +320,12 @@ test('all recipes can be downloaded', async (t) => {
 
   const all = await files();
   const [first] = Object.keys(all);
-  assert.deepEqual(Object.keys(all), ['Recipes/1 .. Köttfärs snabb/recipe.json', 'Recipes/1 .. Köttfärs snabb/full.jpg', 'Recipes/2 Soppa/recipe.json']);
-  assert.deepEqual(all['Recipes/1 .. Köttfärs snabb/full.jpg'], JPEG);
+  assert.deepEqual(Object.keys(all), ['Recipes/1 .. Sauté quick/recipe.json', 'Recipes/1 .. Sauté quick/full.jpg', 'Recipes/2 Soup/recipe.json']);
+  assert.deepEqual(all['Recipes/1 .. Sauté quick/full.jpg'], JPEG);
   const recipe = JSON.parse(all[first]);
   assert.deepEqual(
     [recipe.name, recipe.recipeYield, recipe.recipeIngredient, recipe.keywords, recipe.url],
-    ['../Köttfärs: "snabb" ...', 4, ['1 l vatten', '2 morötter'], 'vardag,snabbt', 'https://example.com/'],
+    ['../Sauté: "quick" ...', 4, ['1 l water', '2 carrots'], 'weekday,quick', 'https://example.com/'],
   );
 });
 
@@ -349,7 +349,7 @@ test('a backup a day, and it can be restored', async (t) => {
   });
   const call = site.browser();
   assert.equal((await call.login('Admin', ADMIN.password)).status, 200);
-  assert.equal((await call('GET', `recipes/${id}`)).recipe.title, 'Soppa');
+  assert.equal((await call('GET', `recipes/${id}`)).recipe.title, 'Soup');
   assert.deepEqual(await call('GET', `recipes/${id}/photo`), JPEG);
 
   for (let day = 1; day <= 15; day++) await dailyBackup(dataDir, new Date(Date.UTC(2027, 1, day)));

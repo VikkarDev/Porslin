@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import about from '../package.json' with { type: 'json' };
+import { CURRENCIES } from '../public/js/prices.js';
 import { checkPassword, guessLimit, hashPassword, makeSetupCode, network, sessions } from './auth.js';
 import { dailyBackup } from './backup.js';
 import { openDb, transaction } from './db.js';
@@ -121,6 +122,8 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
   const setPassword = db.prepare('UPDATE users SET password = ? WHERE id = ?');
   const changePassword = db.prepare('UPDATE users SET password = ? WHERE id = ? AND password = ?');
   const nameOf = db.prepare('SELECT username FROM users WHERE id = ?');
+  const setting = db.prepare('SELECT value FROM settings WHERE name = ?');
+  const setSetting = db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)');
 
   let setupCode = countUsers.get().n === 0 ? makeSetupCode() : null;
 
@@ -164,6 +167,8 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
         setup: setupCode !== null,
         languages,
         passwordMin,
+        currency: setting.get('currency')?.value ?? CURRENCIES[0],
+        prices: setting.get('prices')?.value !== 'off',
         // Strangers don't need to know it
         version: ctx.user ? about.version : undefined,
       }),
@@ -231,6 +236,16 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
         if (!changes) throw new Refused(403, 'bad_current');
         session.endAll(ctx.user.id);
         startSession(ctx, ctx.user.id);
+        return {};
+      },
+    },
+    'POST /api/settings': {
+      admin: true,
+      run(ctx) {
+        const { currency, prices } = ctx.body;
+        if (!CURRENCIES.includes(currency) || typeof prices !== 'boolean') throw new Refused(400, 'bad_request');
+        setSetting.run('currency', currency);
+        setSetting.run('prices', prices ? 'on' : 'off');
         return {};
       },
     },

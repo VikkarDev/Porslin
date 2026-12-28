@@ -52,6 +52,11 @@
   box-sizing: border-box;
 }
 
+/* On both, or the page gets wider while something is swiped to the side */
+html,
+body {
+  overflow-x: clip;
+}
 html {
   scrollbar-gutter: stable;
   /* Keeps what gets focus out from under the menu */
@@ -202,7 +207,7 @@ button.eye {
   background: none;
   color: var(--muted);
 }
-section > .field + .field {
+section > :is(.field, .help) + .field {
   margin-top: 1rem;
 }
 .field[hidden] {
@@ -213,7 +218,8 @@ label {
 }
 input,
 select,
-textarea {
+textarea,
+.menu {
   width: 100%;
   height: 3rem;
   padding: 0 1.125rem;
@@ -284,6 +290,16 @@ label:has(.unseen:checked) {
   color: var(--muted);
   text-decoration: line-through;
 }
+.menu {
+  display: block;
+  overflow: hidden;
+  padding-right: 3rem;
+  background: var(--page) var(--arrow) right 1rem center / 1.5rem no-repeat;
+  line-height: 2.75rem;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .help {
   color: var(--muted);
   font-size: 0.9375rem;
@@ -344,6 +360,9 @@ button.round {
 }
 .wide + .wide {
   margin-top: 0.625rem;
+}
+.wide + section {
+  margin-top: 0;
 }
 button:disabled {
   cursor: wait;
@@ -561,6 +580,28 @@ main:has(.edit) {
 }
 
 /* Lists */
+/* So a swipe below a short list counts too */
+main:has(.tabs) {
+  min-height: 100svh;
+}
+.tabs {
+  display: flex;
+  gap: 1.75rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.tabs a {
+  margin-bottom: -1px;
+  padding: 0.75rem 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 500;
+  text-decoration: none;
+}
+.tabs [aria-current] {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
 input[type='checkbox'] {
   display: grid;
   flex: none;
@@ -681,6 +722,22 @@ main h2:has(+ .items) {
   display: flex;
   border-bottom: 1px solid var(--line);
 }
+/* Comes in from the side when an item is swiped away */
+.items .swiping {
+  position: relative;
+}
+.items .swiping::after {
+  content: attr(data-swipe);
+  position: absolute;
+  inset: 0 auto 0 100%;
+  display: grid;
+  align-content: center;
+  width: 100vw;
+  padding-left: 1.125rem;
+  background: var(--red);
+  color: var(--page);
+  font-weight: 500;
+}
 .items form {
   flex: 1;
   margin: 0.875rem 0 1.25rem;
@@ -718,6 +775,156 @@ button.item span::first-letter {
 }
 .check span::first-letter {
   text-transform: uppercase;
+}
+.cost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3rem;
+  margin: 0;
+}
+.cost:empty {
+  display: none;
+}
+.cost strong {
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+.cost .help {
+  display: block;
+}
+.cost a {
+  padding: 0.75rem 0;
+  color: var(--cobalt);
+}
+.price {
+  flex: none;
+  align-self: center;
+  margin-left: 0.75rem;
+}
+.prices {
+  margin-top: 1.25rem;
+}
+.prices label span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.prices .help {
+  display: block;
+  max-width: none;
+}
+.prices input {
+  width: 6.5rem;
+  text-align: right;
+}
+.prices li:has(.paid) {
+  display: grid;
+  gap: 0.375rem;
+  padding: 0.75rem 0 1rem;
+}
+.prices li:has(.paid) .help {
+  display: inline;
+  margin-left: 0.5rem;
+}
+.prices .paid:last-child {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: none;
+}
+.paid input {
+  flex: 1;
+  min-width: 3.75rem;
+  padding: 0 0.25rem;
+  text-align: center;
+}
+.paid input:last-of-type {
+  flex: 0 0 3.25rem;
+  min-width: 0;
+}
+.paid select {
+  flex: 1.75;
+  min-width: 0;
+}
+/* Room for the longest unit on small phones */
+:is(.paid, .pair) select {
+  padding: 0 2rem 0 0.75rem;
+  background-position: right 0.5rem center;
+}
+.week + .cost:not(:empty) {
+  margin-bottom: 0.75rem;
+}
+.where {
+  margin-bottom: 0.75rem;
+}
+.where span {
+  font-weight: 500;
+}
+.where:has(select) {
+  display: flex;
+  align-items: end;
+}
+.where[hidden] {
+  display: none;
+}
+.where .field {
+  flex: 1;
+  min-width: 0;
+}
+span.named {
+  flex: 1;
+  min-width: 0;
+  padding: 0.625rem 0;
+}
+.named {
+  overflow-wrap: anywhere;
+}
+.named::first-letter {
+  text-transform: uppercase;
+}
+.named .help {
+  display: block;
+}
+p.named {
+  font-weight: 500;
+}
+/* The price and what it was for */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 2.25fr;
+  gap: 0.75rem;
+}
+.pair .makes {
+  grid-template-columns: 4.5rem 1fr;
+}
+.named + .link {
+  flex: none;
+  margin-left: 0.75rem;
+}
+.shops {
+  margin-top: 1rem;
+}
+.shops .item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.shops .item::before {
+  content: '';
+  box-sizing: border-box;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--cobalt);
+  border-radius: 50%;
+}
+.shops .item[aria-pressed='true']::before {
+  border-width: 0.5rem;
+}
+.shops .item span:first-child {
+  flex: 1;
+  min-width: 0;
 }
 button.dots {
   width: 3rem;
@@ -822,6 +1029,10 @@ button.dots {
 }
 .days .help {
   display: block;
+}
+.days .price {
+  display: inline-block;
+  margin: 0;
 }
 .days p a {
   padding: 0.5rem 0;
@@ -1142,6 +1353,9 @@ nav a[aria-current] {
   main {
     padding-top: 2.75rem;
   }
+  main:has(.tabs) {
+    min-height: calc(100svh - 4.5rem);
+  }
   .recipes {
     grid-template-columns: repeat(3, 1fr);
   }
@@ -1206,6 +1420,9 @@ nav a[aria-current] {
   .portions .buttons,
   .add,
   .dots,
+  .where,
+  .cost,
+  .price,
   .today strong span,
   button.wide {
     display: none;
@@ -1292,7 +1509,10 @@ nav a[aria-current] {
   .days p a {
     text-decoration: none;
   }
-  .days .help {
+  .days .price {
+    display: none;
+  }
+  .days .help:not(.price) {
     display: inline;
     margin-left: 2.5mm;
     font-size: max(9pt, 0.55em);
@@ -1320,7 +1540,7 @@ nav a[aria-current] {
   .items form {
     margin: 0;
   }
-  .items form :is(label, .buttons, .field:has(select)) {
+  .items form :is(label, .buttons, .field:has(select, [name='price'])) {
     display: none;
   }
   .items form input {

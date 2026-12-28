@@ -13,15 +13,15 @@ const plan = async (who, from = MONDAY) => (await who('GET', `week?from=${from}`
 test('the whole family shares one plan', async (t) => {
   const site = await fresh(t);
   const { Kim } = await family(site, 'Kim');
-  const { id } = await site.admin('POST', 'recipes', { title: 'Linssoppa', portions: 4, ingredients: '3 dl linser', steps: '' });
+  const { id } = await site.admin('POST', 'recipes', { title: 'Lentil soup', portions: 4, ingredients: '3 dl lentils', steps: '' });
   await site.admin('POST', 'week', { day: MONDAY, meal: 'dinner', recipe: id });
-  await Kim('POST', 'week', { day: MONDAY, meal: 'lunch', text: '  Rester ' });
+  await Kim('POST', 'week', { day: MONDAY, meal: 'lunch', text: '  Leftovers ' });
   await Kim('POST', 'week', { day: '2027-01-10', meal: 'dinner', text: 'Tacos' });
   await Kim('POST', 'week', { day: '2027-01-11', meal: 'dinner', text: 'Next week' });
   await Kim('POST', 'week', { day: '2027-01-03', meal: 'dinner', text: 'Last week' });
-  assert.deepEqual(await plan(site.admin), [[MONDAY, 'lunch', 'Rester'], [MONDAY, 'dinner', 'Linssoppa'], ['2027-01-10', 'dinner', 'Tacos']]);
+  assert.deepEqual(await plan(site.admin), [[MONDAY, 'lunch', 'Leftovers'], [MONDAY, 'dinner', 'Lentil soup'], ['2027-01-10', 'dinner', 'Tacos']]);
   const [, soup] = (await Kim('GET', `week?from=${MONDAY}`)).meals;
-  assert.deepEqual([soup.recipe, soup.ingredients], [id, '3 dl linser']);
+  assert.deepEqual([soup.recipe, soup.ingredients], [id, '3 dl lentils']);
 
   await Kim('POST', 'week', { day: MONDAY, meal: 'dinner', text: 'Pizza' });
   await Kim('POST', 'week', { day: MONDAY, meal: 'lunch' });
@@ -30,13 +30,13 @@ test('the whole family shares one plan', async (t) => {
 
 test('a renamed recipe is renamed in the plan, and a deleted one leaves its name', async (t) => {
   const { admin } = await fresh(t);
-  const soup = { title: 'Soppa', portions: 4, ingredients: '', steps: '' };
+  const soup = { title: 'Soup', portions: 4, ingredients: '', steps: '' };
   const { id } = await admin('POST', 'recipes', soup);
   await admin('POST', 'week', { day: MONDAY, meal: 'dinner', recipe: id });
-  await admin('POST', `recipes/${id}`, { ...soup, title: 'Linssoppa', version: 1 });
-  assert.deepEqual(await plan(admin), [[MONDAY, 'dinner', 'Linssoppa']]);
+  await admin('POST', `recipes/${id}`, { ...soup, title: 'Lentil soup', version: 1 });
+  assert.deepEqual(await plan(admin), [[MONDAY, 'dinner', 'Lentil soup']]);
   assert.equal((await admin('DELETE', `recipes/${id}`)).status, 200);
-  assert.deepEqual(await plan(admin), [[MONDAY, 'dinner', 'Linssoppa']]);
+  assert.deepEqual(await plan(admin), [[MONDAY, 'dinner', 'Lentil soup']]);
   assert.equal((await admin('GET', `week?from=${MONDAY}`)).meals[0].recipe, null);
 });
 
