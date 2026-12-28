@@ -1,6 +1,6 @@
 services:
   porslin:
-    image: ghcr.io/vikkardev/porslin:0.1.0
+    image: ghcr.io/vikkardev/porslin:0.1.1
     container_name: porslin
     restart: unless-stopped
     # The user that owns the data folder
