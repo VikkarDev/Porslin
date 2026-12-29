@@ -149,7 +149,7 @@ test('nothing works without login, and family accounts only for the admin', asyn
   const { browser, admin } = await fresh(t);
   const call = browser();
   for (const [method, path] of [['GET', 'users'], ['POST', 'users'], ['DELETE', 'users/1'], ['POST', 'me/password'], ['GET', 'nothing'],
-    ['GET', 'recipes'], ['POST', 'recipes'], ['GET', 'recipes/1'], ['DELETE', 'recipes/1'], ['GET', 'recipes/1/photo'], ['POST', 'recipes/1/photo'], ['POST', 'recipes/read'], ['GET', 'recipes/download'],
+    ['GET', 'recipes'], ['POST', 'recipes'], ['GET', 'recipes/1'], ['DELETE', 'recipes/1'], ['GET', 'recipes/1/photo'], ['POST', 'recipes/1/photo'], ['POST', 'recipes/1/photo/small'], ['POST', 'recipes/read'], ['GET', 'recipes/download'],
     ['GET', 'family'], ['GET', 'lists'], ['GET', 'lists/1'], ['POST', 'lists/1/changes'], ['DELETE', 'lists/1']]) {
     assert.equal((await call(method, path, method === 'POST' ? {} : undefined)).error, 'login_needed', path);
   }
@@ -258,6 +258,67 @@ test('recipes keep their link and tags', async (t) => {
   assert.deepEqual([recipe.source, recipe.tags], ['https://example.com/', 'weekday']);
   await admin('POST', `recipes/${id}`, { ...SOUP, source: '', tags: '', version: recipe.version });
   assert.deepEqual((await admin('GET', `recipes/${id}`)).recipe.source, null);
+});
+
+test('a tag can be changed and deleted in every recipe at once', async (t) => {
+  const { admin, browser } = await fresh(t);
+  const add = async (tags) => (await admin('POST', 'recipes', { ...SOUP, tags })).id;
+  const ids = [await add('Weekday, baking'), await add('WEEKDAY'), await add('weekday soup'), await add('')];
+  const tags = async () => {
+    const { recipes } = await admin('GET', 'recipes');
+    return ids.map((id) => recipes.find((recipe) => recipe.id === id).tags);
+  };
+  assert.equal((await admin('POST', 'tags', { tag: 'weekday', name: ' Quick ' })).error, undefined);
+  assert.deepEqual(await tags(), ['Quick, baking', 'Quick', 'weekday soup', '']);
+  // Another tag's name makes them one
+  await admin('POST', 'tags', { tag: 'baking', name: 'quick' });
+  assert.deepEqual(await tags(), ['Quick', 'Quick', 'weekday soup', '']);
+  for (const name of ['', ' , ', undefined, 5]) assert.equal((await admin('POST', 'tags', { tag: 'quick', name })).error, 'bad_request');
+  assert.equal((await admin('POST', 'tags', { name: 'x' })).error, 'bad_request');
+  assert.equal((await browser()('POST', 'tags', { tag: 'quick', name: null })).error, 'login_needed');
+  await admin('POST', 'tags', { tag: 'QUICK', name: null });
+  assert.deepEqual(await tags(), ['', '', 'weekday soup', '']);
+});
+
+test('only what is new is sent', async (t) => {
+  const { admin, base } = await fresh(t);
+  const { id } = await admin('POST', 'recipes', SOUP);
+  const { v, recipes } = await admin('GET', 'recipes');
+  assert.equal(recipes.length, 1);
+  assert.deepEqual(await admin('GET', `recipes?v=${v}`), { status: 200, set: null, same: true });
+  await admin('POST', `recipes/${id}`, { ...SOUP, title: 'Stew', version: 1 });
+  assert.equal((await admin('GET', `recipes?v=${v}`)).recipes[0].title, 'Stew');
+
+  const page = await fetch(base);
+  assert.equal(page.headers.get('content-encoding'), 'gzip');
+  assert.match(await page.text(), /modulepreload" href="\/js\/app\.js/);
+  assert.equal((await fetch(base, { headers: { 'accept-encoding': 'identity' } })).headers.get('content-encoding'), null);
+  assert.equal((await fetch(base, { headers: { 'if-none-match': page.headers.get('etag') } })).status, 304);
+});
+
+test('the list gets small photos', async (t) => {
+  const { admin, dataDir } = await fresh(t);
+  const jpeg = (text) => Buffer.concat([Buffer.from('ffd8ff', 'hex'), Buffer.from(text)]);
+  const { id } = await admin('POST', 'recipes', SOUP);
+  const photo = async () => (await admin('GET', `recipes/${id}`)).recipe.photo;
+  const get = async (query) => String((await admin('GET', `recipes/${id}/photo?${query}`)).subarray(3));
+  await admin('POST', `recipes/${id}/photo`, jpeg('whole'));
+  const name = await photo();
+  assert.equal(await get('small=1'), 'whole');
+  const add = async (query, body = jpeg('small')) => (await admin('POST', `recipes/${id}/photo/small?${query}`, body)).error;
+  assert.equal(await add(`photo=${name}&zoom=1`, Buffer.from('<svg>')), 'bad_photo');
+  assert.equal(await add('photo=../porslin.db&zoom=1'), 'recipe_changed');
+  assert.equal(await add(`photo=${name}&zoom=2`), 'recipe_changed');
+  assert.equal(await add(`photo=${name}&zoom=1`), undefined);
+  assert.deepEqual([await get('small=1'), await get('')], ['small', 'whole']);
+  // Moving it is fine, more zoom needs a new one
+  await admin('POST', `recipes/${id}`, { ...SOUP, crop: '1 20 50', version: 1 });
+  assert.equal(await get('small=1'), 'small');
+  await admin('POST', `recipes/${id}`, { ...SOUP, crop: '2 20 50', version: 2 });
+  assert.equal(await get('small=2'), 'whole');
+  await add(`photo=${name}&zoom=2`);
+  await admin('DELETE', `recipes/${id}`);
+  assert.deepEqual([readdirSync(join(dataDir, 'small')), readdirSync(join(dataDir, 'photos'))], [[], []]);
 });
 
 test('a photo can be zoomed and moved without changing the file', async (t) => {

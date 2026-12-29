@@ -55,30 +55,56 @@ export async function loadPrices() {
 // Several hundred recipes. Phones have room for a bit more, but unsent changes must always fit.
 const ROOM = 1_500_000;
 
-function keepRecipes(recipes) {
-  if (JSON.stringify(recipes).length < ROOM) write('recipes', recipes);
-  else forget((key) => key === 'recipes');
+// `v` is the server's name for exactly these recipes, so it only sends them when something is new
+function keepRecipes(recipes, v = null) {
+  forget((key) => key === 'recipes v');
+  if (JSON.stringify(recipes).length >= ROOM) return forget((key) => key === 'recipes');
+  write('recipes', recipes);
+  if (v) write('recipes v', v);
+}
+
+// After saving something, so the next page waits for the server and doesn't show the old text
+export const recipesChanged = () => forget((key) => key === 'recipes v');
+
+export async function allRecipes() {
+  const who = owner;
+  const kept = read('recipes');
+  const v = kept && read('recipes v');
+  const answer = await api('GET', v ? `recipes?v=${v}` : 'recipes');
+  if (answer.same) return kept;
+  if (owner === who) keepRecipes(answer.recipes, answer.v);
+  return answer.recipes;
+}
+
+async function oneRecipe(id) {
+  const who = owner;
+  const { recipe } = await api('GET', `recipes/${id}`);
+  // Read here, all of them may have been kept meanwhile
+  const kept = read('recipes') ?? [];
+  const old = kept.find((other) => other.id === id);
+  if (owner === who && JSON.stringify(old) !== JSON.stringify(recipe)) {
+    keepRecipes(old ? kept.map((other) => (other === old ? recipe : other)) : [...kept, recipe]);
+  }
+  return recipe;
 }
 
 // All recipes, or the one with this id. Returns false when offline.
-// Gives the server a moment first, so a recipe that was just changed doesn't show the old text.
 export async function showRecipesKept(id, draw) {
   const who = owner;
   const kept = read('recipes') ?? [];
   const old = id ? kept.find((recipe) => recipe.id === id) : kept.length ? kept : undefined;
   let shown;
+  let timer;
   const drawOld = () => {
     shown = JSON.stringify(old);
     draw(old);
   };
-  const timer = old && setTimeout(drawOld, 400);
+  if (old && read('recipes v')) drawOld();
+  else if (old) timer = setTimeout(drawOld, 400);
   try {
-    const { recipe, recipes } = await api('GET', id ? `recipes/${id}` : 'recipes');
+    const found = await (id ? oneRecipe(id) : allRecipes());
     clearTimeout(timer);
-    if (owner !== who) return true;
-    // Read again, all of them may have been kept meanwhile
-    keepRecipes(recipes ?? [...(read('recipes') ?? []).filter((other) => other.id !== id), recipe]);
-    if (JSON.stringify(recipe ?? recipes) !== shown) draw(recipe ?? recipes);
+    if (owner === who && JSON.stringify(found) !== shown) draw(found);
     return true;
   } catch (problem) {
     clearTimeout(timer);

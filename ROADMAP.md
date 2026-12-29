@@ -2,13 +2,9 @@
 
 What comes next, with one big thing in each version. There are no dates, and problems families run into while using Porslin go first.
 
-## 0.2: Cooking mode
+## 0.3: Notifications
 
-A full screen for cooking, one step at a time, in text you can read from across the kitchen. Each step shows the ingredients it needs, for the number of portions you chose, and has a timer. The screen stays on.
-
-## 0.3: What dinner costs
-
-See about what a recipe, a week and a shopping list will cost. You type in what things cost in your shop once, and Porslin remembers it. If a price is missing, it says so instead of guessing.
+A message on your phone when a timer is done, when someone adds food to a list you share, and in the afternoon with what's for dinner. Each person chooses which ones they want, and all of them are off from the start.
 
 ## 0.4: A week that plans itself
 
@@ -26,5 +22,5 @@ Porslin fills the week from your own recipes, and you swap what you don't want. 
 ## Not planned
 
 - An app in the app stores. Add the page to the home screen instead.
-- Comments, ratings and notifications.
+- Comments and ratings.
 - Calendar sync.

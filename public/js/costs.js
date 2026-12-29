@@ -155,7 +155,7 @@ export async function allPricesPage(main, top) {
       ...costsIn(ingredients, { shops: [{ id: shop }], prices }).filter(({ cost }) => cost === null).map(({ text }) => text),
     ];
     const byName = (a, b) => a.name.localeCompare(b.name, language);
-    const oneEach = new Map(missing.toReversed().map((text) => [sizeOf(text).name, text]));
+    const oneEach = new Map([...missing].reverse().map((text) => [sizeOf(text).name, text]));
     rows = [
       ...[...oneEach]
         .map(([key, text]) => ({ key, text, name: shortName(text), size: amountText(parseIngredient(text), 1, language) }))

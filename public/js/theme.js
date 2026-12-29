@@ -3,7 +3,8 @@ const device = matchMedia('(prefers-color-scheme: dark)');
 
 function showTheme() {
   const root = document.documentElement;
-  root.dataset.theme = localStorage.getItem('theme') ?? (device.matches ? 'dark' : 'light');
+  const chosen = localStorage.getItem('theme');
+  root.dataset.theme = ['light', 'dark'].includes(chosen) ? chosen : device.matches ? 'dark' : 'light';
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--page');
 }
 

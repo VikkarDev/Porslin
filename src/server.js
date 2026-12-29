@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { promisify } from 'node:util';
+import { gzip, gzipSync } from 'node:zlib';
 import about from '../package.json' with { type: 'json' };
 import { CURRENCIES } from '../public/js/prices.js';
 import { checkPassword, guessLimit, hashPassword, makeSetupCode, network, sessions } from './auth.js';
@@ -32,6 +34,8 @@ const HEADERS = {
   'referrer-policy': 'same-origin',
 };
 const MAX_BODY = 10 * 1024;
+const zipped = promisify(gzip);
+const takesGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding']);
 
 async function readBody(req, type, max) {
   if (!req.headers['content-type']?.startsWith(type)) throw new Refused(415, 'bad_request');
@@ -75,7 +79,12 @@ function loadPages() {
     const type = TYPES[extname(file)];
     if (type) pages.set(`/${file.replaceAll('\\', '/')}`, { type, body: readFileSync(join(dir, file)) });
   }
-  pages.set('/', pages.get('/index.html'));
+  // All code at once, otherwise the browser finds the files one import at a time
+  const code = [...pages.keys()].filter((path) => path.startsWith('/js/') && path !== '/js/theme.js');
+  const links = code.map((path) => `<link rel="modulepreload" href="${path}" />`).join('');
+  const index = pages.get('/index.html');
+  index.body = Buffer.from(index.body.toString().replace('</head>', `${links}</head>`));
+  pages.set('/', index);
   // The service worker only updates when its own source changes, so put a hash of everything in it
   const worker = pages.get('/sw.js');
   const files = [...pages.keys()].filter((path) => path !== '/sw.js' && path !== '/index.html').sort();
@@ -83,6 +92,11 @@ function loadPages() {
   for (const path of files) hash.update(path).update(pages.get(path).body);
   const start = `const VERSION = ${JSON.stringify(hash.digest('hex').slice(0, 16))};\nconst FILES = ${JSON.stringify(files)};\n`;
   pages.set('/sw.js', { type: worker.type, body: Buffer.concat([Buffer.from(start), worker.body]) });
+  for (const page of pages.values()) {
+    page.etag = `W/"${createHash('sha256').update(page.body).digest('hex').slice(0, 16)}"`;
+    // Pictures and fonts are packed already
+    if (!/png|woff2/.test(page.type)) page.gzip = gzipSync(page.body);
+  }
   return pages;
 }
 
@@ -331,8 +345,10 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
     if (!path.startsWith('/api/')) {
       const page = pages.get(path);
       if (!page || (req.method !== 'GET' && req.method !== 'HEAD')) return res.writeHead(404).end();
-      res.writeHead(200, { 'content-type': page.type, 'cache-control': 'private, no-cache' });
-      return res.end(page.body);
+      const headers = { 'content-type': page.type, 'cache-control': 'private, no-cache', etag: page.etag, vary: 'accept-encoding' };
+      if (req.headers['if-none-match'] === page.etag) return res.writeHead(304, headers).end();
+      if (!page.gzip || !takesGzip(req)) return res.writeHead(200, headers).end(page.body);
+      return res.writeHead(200, { ...headers, 'content-encoding': 'gzip' }).end(page.gzip);
     }
     let status = 200;
     let answer;
@@ -349,8 +365,13 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
       if (Buffer.isBuffer(answer.body)) return res.end(answer.body);
       return pipeline(answer.body, res).catch(console.error);
     }
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify(answer));
+    let body = JSON.stringify(answer);
+    if (body.length > 1000 && takesGzip(req)) {
+      body = await zipped(body);
+      res.setHeader('content-encoding', 'gzip');
+    }
+    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', vary: 'accept-encoding' });
+    res.end(body);
   });
 
   return {

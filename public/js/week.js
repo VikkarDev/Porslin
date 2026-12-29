@@ -2,7 +2,7 @@
 import { addCosts, costLine, ingredientPricesPage, oneOfEach } from './costs.js';
 import { addDays, mondayOf, today, weekNumber } from './dates.js';
 import { addToListPage } from './lists.js';
-import { forget, loadPrices, pricesNow, showKept } from './offline.js';
+import { allRecipes, forget, loadPrices, pricesNow, showKept } from './offline.js';
 import { api, count, errorText, field, fill, form, h, language, leaveTo, money, picker, printButton, say, searchField, searchText, t, wordsIn } from './page.js';
 import { costsIn } from './prices.js';
 import { swipe } from './swipe.js';
@@ -19,7 +19,12 @@ export async function showWeek(main, day, action) {
 }
 
 const show = (options) => new Intl.DateTimeFormat(language, { ...options, timeZone: 'UTC' });
-const dates = (monday) => show({ day: 'numeric', month: 'long' }).formatRange(Date.parse(monday), Date.parse(addDays(monday, 6)));
+// Short names for two months, so it stays on one line
+function dates(monday) {
+  const [first, last] = [monday, addDays(monday, 6)];
+  if (first.slice(0, 7) === last.slice(0, 7)) return show({ day: 'numeric', month: 'long' }).formatRange(Date.parse(first), Date.parse(last));
+  return [first, last].map((day) => show({ day: 'numeric', month: 'short' }).format(Date.parse(day))).join(' – ');
+}
 const weekName = (monday) => fill(t.weekNumber, { n: weekNumber(monday) });
 const timesFor = ({ portions, makes }, eaten) => (makes === 'pieces' ? 1 : eaten / portions);
 // Also how many the week was last added to a list for
@@ -67,13 +72,10 @@ async function weekPage(main, day) {
         h('div', {}, h('h1', {}, weekName(monday)), h('p', { class: 'help' }, dates(monday))),
         arrow(7, 'next', t.nextWeek),
       ),
-      h(
-        'p',
-        { class: 'cost' },
-        known.prices.length && costs.size
-          ? costLine(total, missing, missing && `#week/${monday}/prices`, count(t.portionsEach, usualPortions()))
-          : [],
-      ),
+      // Also in a week without recipes, so the days don't move when changing week
+      ...(known.prices.length
+        ? [h('p', { class: 'cost' }, costs.size ? costLine(total, missing, missing && `#week/${monday}/prices`, count(t.portionsEach, usualPortions())) : [])]
+        : []),
       days,
       ...(meals.some(({ recipe }) => recipe) ? [h('a', { class: 'button main wide', href: `#week/${monday}/list` }, t.weekToList)] : []),
       printButton(),
@@ -144,7 +146,7 @@ const mealPicker = (meal, onpick) =>
 
 async function mealPage(main, day, meal) {
   const monday = mondayOf(day);
-  const [{ recipes }, meals] = await Promise.all([api('GET', 'recipes'), load(monday)]);
+  const [recipes, meals] = await Promise.all([allRecipes(), load(monday)]);
   const now = meals.find((one) => one.day === day && one.meal === meal);
   recipes.sort((a, b) => a.title.localeCompare(b.title, language));
 

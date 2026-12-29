@@ -3,7 +3,7 @@ import { cookingPage } from './cooking.js';
 import { addCosts, costLine, ingredientPricesPage, oneOfEach } from './costs.js';
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
-import { draftKeyFor, keyFor, loadPrices, pricesNow, showRecipesKept } from './offline.js';
+import { allRecipes, draftKeyFor, keyFor, loadPrices, pricesNow, recipesChanged, showRecipesKept } from './offline.js';
 import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, money, portionsRow, printButton, say, searchField, searchText, t, tick, wordsIn } from './page.js';
 import { costsIn } from './prices.js';
 import { planPage } from './week.js';
@@ -45,8 +45,57 @@ const lines = (text) => text.split('\n').map((line) => line.trim()).filter(Boole
 // Pasted steps often have their own numbers
 const stepsOf = (recipe) => lines(recipe.steps).map((line) => line.replace(/^(?:\d+[.)]|[-•*])\s+/, ''));
 
-function plate({ id, photo, crop }, props = {}) {
-  const image = photo && h('img', { src: `/api/recipes/${id}/photo?${photo}`, alt: '', loading: 'lazy', onerror: () => image.remove() });
+const addressOf = ({ id, photo }, more = '') => `/api/recipes/${id}/photo?${more}${photo}`;
+const zoomOf = ({ crop }) => crop.split(' ')[0];
+const smallAddress = (recipe) => addressOf(recipe, `small=${zoomOf(recipe)}&`);
+
+function photoOf(src, props) {
+  const image = h('img', { alt: '', onerror: () => image.remove(), ...props, src });
+  return image;
+}
+
+// The small photos that have been seen, with their shape
+const smallPhotos = new Map();
+let making = Promise.resolve();
+
+function smallPhoto(recipe) {
+  const { id, photo } = recipe;
+  const zoom = zoomOf(recipe);
+  const size = 360 * zoom;
+  const src = smallAddress(recipe);
+  const onload = ({ target }) => {
+    const { naturalWidth, naturalHeight } = target;
+    const keep = () => smallPhotos.set(photo, { src, shape: naturalWidth / naturalHeight });
+    if (Math.abs(Math.min(naturalWidth, naturalHeight) - size) <= 1) keep();
+    // Another size: the server had no small one and sent the whole photo. One at a time, phones get slow otherwise.
+    else {
+      making = making
+        .then(async () => api('POST', `recipes/${id}/photo/small?photo=${photo}&zoom=${zoom}`, await shrink(target, size, Math.min, 0.75)))
+        .then(keep)
+        .catch(() => {});
+    }
+  };
+  return photoOf(src, { loading: 'lazy', onload });
+}
+
+// All of the photo. The style needs its shape to keep a tall one on the screen.
+function wholePhoto(recipe) {
+  const setShape = (image, shape) => image.style.setProperty('--shape', shape);
+  const image = photoOf(addressOf(recipe), {
+    class: 'whole',
+    onload: () => setShape(image, image.naturalWidth / image.naturalHeight),
+    // Without signal the phone may only have the small one
+    onerror: () => (image.getAttribute('src') === smallAddress(recipe) ? image.remove() : (image.src = smallAddress(recipe))),
+  });
+  const small = smallPhotos.get(recipe.photo);
+  if (small) {
+    setShape(image, small.shape);
+    image.style.backgroundImage = `url("${small.src}")`;
+  }
+  return image;
+}
+
+function plate({ crop }, props, image) {
   if (image) showCrop(image, crop);
   return h('div', { class: 'plate', ...props }, image && h('div', { class: 'food' }, image));
 }
@@ -67,15 +116,33 @@ function tagsIn(recipes) {
 
 // Only suggestions, so don't wait long for them
 function knownTags() {
-  const load = api('GET', 'recipes').then(({ recipes }) => tagsIn(recipes)).catch(() => []);
+  const load = allRecipes().then(tagsIn).catch(() => []);
   return Promise.race([load, new Promise((done) => setTimeout(done, 400, []))]);
 }
 
-function tagButtons(tags, isOn, toggle) {
-  const buttons = tags.map((tag) => h('button', { type: 'button', class: 'tag', onclick: () => toggle(tag) }, tag));
-  const update = () => buttons.forEach((button, i) => button.setAttribute('aria-pressed', isOn(tags[i])));
+// `label` is the text on the closed menu, `done` on the button that closes it
+function tagMenu(tags, { isOn, toggle, label, done, onopen = () => {} }) {
+  const boxes = tags.map((tag) => tick({ onchange: () => toggle(tag) }));
+  const rows = tags.map((tag, i) => h('li', {}, h('label', {}, h('span', {}, tag), boxes[i])));
+  const list = h('ul', { class: 'rows' });
+  const close = h('button', { type: 'button', class: 'main', onclick: () => open(false) });
+  const panel = h('div', { hidden: true }, list, close);
+  const menu = h('button', { type: 'button', class: 'menu', 'aria-expanded': 'false', onclick: () => open(panel.hidden) });
+  const update = () => {
+    boxes.forEach((box, i) => (box.checked = isOn(tags[i])));
+    menu.textContent = label();
+    close.textContent = done();
+  };
+  function open(now) {
+    // The chosen ones first, so they are easy to untick
+    if (now) list.replaceChildren(...rows.filter((_, i) => boxes[i].checked), ...rows.filter((_, i) => !boxes[i].checked));
+    panel.hidden = !now;
+    menu.setAttribute('aria-expanded', now);
+    onopen(now);
+    menu.focus();
+  }
   update();
-  return [tags.length ? h('div', { class: 'tags', role: 'group', 'aria-label': t.tags }, buttons) : null, update];
+  return [tags.length ? h('div', { class: 'tags', role: 'group', 'aria-label': t.tags }, menu, panel) : null, update];
 }
 
 let search = '';
@@ -91,22 +158,25 @@ function listPage(main, recipes) {
   const cards = recipes.map((recipe) => ({
     text: searchText(recipe),
     tags: new Set(tagList(recipe.tags).map(same)),
-    card: h('li', {}, h('a', { href: `#recipes/${recipe.id}` }, plate(recipe), recipe.title)),
+    card: h('li', {}, h('a', { href: `#recipes/${recipe.id}` }, plate(recipe, {}, recipe.photo && smallPhoto(recipe)), recipe.title)),
   }));
   const tags = tagsIn(recipes);
   // A chosen tag may be gone since last time
   chosenTags = new Set(tags.map(same).filter((tag) => chosenTags.has(tag)));
-  const [tagRow, updateTags] = tagButtons(
-    tags,
-    (tag) => chosenTags.has(same(tag)),
-    (tag) => {
-      if (!chosenTags.delete(same(tag))) chosenTags.add(same(tag));
-      updateTags();
-      show();
-    },
-  );
   const found = h('ul', { class: 'recipes' });
   const none = h('p', { class: 'help', role: 'status' });
+  const isOn = (tag) => chosenTags.has(same(tag));
+  const [tagRow, updateTags] = tagMenu(tags, {
+    isOn,
+    toggle(tag) {
+      if (!chosenTags.delete(same(tag))) chosenTags.add(same(tag));
+      show();
+      showTools();
+    },
+    label: () => tags.filter(isOn).join(', ') || t.allTags,
+    done: () => count(t.showFound, found.childElementCount),
+    onopen: (open) => (tools.hidden = open),
+  });
   const show = () => {
     const words = wordsIn(search);
     const matches = cards.filter(
@@ -114,18 +184,57 @@ function listPage(main, recipes) {
     );
     found.replaceChildren(...matches.map(({ card }) => card));
     none.textContent = matches.length ? '' : t.noMatches;
+    updateTags();
   };
   show();
+  const tools = h('div');
+  const showTools = () => tools.replaceChildren(...(chosenTags.size === 1 ? tags.filter(isOn).map(tagTools) : []));
+  showTools();
   main.append(
     h('div', { class: 'top' }, h('h1', {}, t.recipes), add),
     searchField(search, (typed) => {
       search = typed;
       show();
     }),
-    ...(tagRow ? [tagRow] : []),
+    ...(tagRow ? [tagRow, tools] : []),
     none,
     found,
   );
+}
+
+// Changing or deleting a tag does it in every recipe
+function tagTools(tag) {
+  const box = h('div');
+  const button = (label, open) => h('button', { type: 'button', class: 'link', onclick: open }, label);
+  const close = () => {
+    box.replaceChildren(h('div', { class: 'buttons tools' }, button(t.changeTag, change), button(t.deleteTag, ask)));
+  };
+  const open = (fields, label, message) => {
+    // Without a name the tag is deleted
+    const send = async ({ name = null }) => {
+      await api('POST', 'tags', { tag, name });
+      recipesChanged();
+      chosenTags = new Set(tagList(name ?? '').map(same));
+      window.dispatchEvent(new Event('hashchange'));
+      say(message);
+    };
+    say('');
+    box.replaceChildren(form(fields, label, send, h('button', { type: 'button', onclick: cancel }, t.cancel)));
+  };
+  const cancel = () => {
+    close();
+    box.querySelector('button').focus();
+  };
+  const change = () => {
+    open([field(t.tagName, 'name', { value: tag, maxlength: 300, pattern: '.*[^\\s,].*', autocomplete: 'off' })], t.save, t.tagSaved);
+    box.querySelector('input').select();
+  };
+  const ask = () => {
+    open([h('p', {}, fill(t.deleteTagQuestion, { name: tag }))], t.deleteTag, fill(t.tagDeleted, { name: tag }));
+    box.querySelector('[type=button]').focus();
+  };
+  close();
+  return box;
 }
 
 function screenSwitch() {
@@ -213,7 +322,7 @@ function recipePage(main, recipe, newPrices) {
         { class: 'button round edit', href: `#recipes/${recipe.id}/edit`, 'aria-label': t.changeRecipe, title: t.changeRecipe },
         icon(PENCIL),
       ),
-      recipe.photo && plate(recipe, { class: 'plate big' }),
+      recipe.photo && wholePhoto(recipe),
       h('h1', {}, recipe.title),
       recipe.tags && h('p', { class: 'help' }, recipe.tags),
       // Recipes kept on the phone by an older version don't have `makes`
@@ -237,16 +346,17 @@ function recipePage(main, recipe, newPrices) {
 }
 
 // Going through a canvas also removes EXIF
-async function shrink(file) {
+async function shrink(file, size = 1600, side = (...sides) => Math.max(size, ...sides), quality = 0.85) {
   const image = await createImageBitmap(file).catch(() => null);
   if (!image) throw new Error('bad_photo');
-  const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
+  const scale = size / side(image.width, image.height);
   const canvas = h('canvas', { width: Math.round(image.width * scale), height: Math.round(image.height * scale) });
   const paper = canvas.getContext('2d');
+  paper.imageSmoothingQuality = 'high';
   paper.fillStyle = '#fff';
   paper.fillRect(0, 0, canvas.width, canvas.height);
   paper.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const small = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.85));
+  const small = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', quality));
   if (!small) throw new Error('bad_photo');
   return small;
 }
@@ -270,7 +380,7 @@ function formPage(main, recipe, tags) {
     return element;
   };
 
-  const preview = plate(recipe ?? {}, { class: 'plate small', role: 'group', 'aria-label': t.zoomHelp });
+  const preview = plate(recipe ?? {}, { class: 'plate small', role: 'group', 'aria-label': t.zoomHelp }, recipe?.photo && photoOf(addressOf(recipe)));
   const whole = { zoom: 1, x: 50, y: 50 };
   const view = { ...whole };
   if (recipe) [view.zoom, view.x, view.y] = recipe.crop.split(' ').map(Number);
@@ -365,16 +475,17 @@ function formPage(main, recipe, tags) {
 
   const tagField = field(t.tags, 'tags', { ...text, value: values.tags, required: false, maxlength: 300, autocomplete: 'off' }, t.tagsHelp);
   const tagInput = tagField.querySelector('input');
-  const [tagRow, updateTags] = tagButtons(
-    tags,
-    (tag) => tagList(tagInput.value).some((one) => same(one) === same(tag)),
-    (tag) => {
+  const [tagRow, updateTags] = tagMenu(tags, {
+    isOn: (tag) => tagList(tagInput.value).some((one) => same(one) === same(tag)),
+    toggle(tag) {
       const typed = tagList(tagInput.value);
       const others = typed.filter((one) => same(one) !== same(tag));
       tagInput.value = (others.length < typed.length ? others : [...typed, tag]).join(', ');
       tagInput.dispatchEvent(new Event('input', { bubbles: true }));
     },
-  );
+    label: () => t.chooseTags,
+    done: () => t.done,
+  });
   if (tagRow) tagField.append(tagRow);
 
   const source = field(t.originalLink, 'source', { type: 'url', value: values.source ?? '', required: false, maxlength: 2000, autocomplete: 'off' });
@@ -405,6 +516,7 @@ function formPage(main, recipe, tags) {
       // Keep the id, so a retry after a failed photo doesn't create a second recipe
       const saved = await api('POST', id ? `recipes/${id}` : 'recipes', { ...typed, portions: Number(typed.portions), crop: crop(), version });
       ({ id, version } = saved);
+      recipesChanged();
       if (photo) await api('POST', `recipes/${id}/photo`, await photo);
       leave(id, t.recipeSaved);
     },
@@ -436,6 +548,7 @@ function formPage(main, recipe, tags) {
     main.append(
       confirmSection(t.deleteRecipe, fill(t.deleteRecipeQuestion, { name: recipe.title }), async () => {
         await api('DELETE', `recipes/${recipe.id}`);
+        recipesChanged();
         leave(null, fill(t.recipeDeleted, { name: recipe.title }));
       }),
     );

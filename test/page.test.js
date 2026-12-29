@@ -11,7 +11,7 @@ const files = readdirSync(new URL('languages/', PUBLIC)).filter((file) => file.e
 const english = JSON.parse(read('languages/en.json'));
 
 const braces = (text) => (text.match(/\{\w+\}/g) ?? []).sort();
-const COUNTED = ['portions', 'pieces', 'portionsEach', 'left', 'pricesMissing', 'itemsAdded', 'itemsRemoved'];
+const COUNTED = ['portions', 'pieces', 'portionsEach', 'left', 'pricesMissing', 'showFound', 'itemsAdded', 'itemsRemoved'];
 const PLURAL = ['zero', 'one', 'two', 'few', 'many', 'other'];
 
 for (const file of files) {
@@ -209,4 +209,10 @@ test('times are found in the steps', () => {
     ['Bake for one and a half hours', null],
     ['Koka i en och en halv timme', null],
   ]) assert.equal(minutesIn(step), minutes, step);
+});
+
+test('nothing in the page is too new for iOS 15.4', () => {
+  for (const file of readdirSync(new URL('../public/js', import.meta.url))) {
+    assert.doesNotMatch(read(`js/${file}`), /AbortSignal\.timeout\(|\.(?:toReversed|toSorted|toSpliced)\(|\(\?<[=!]/, file);
+  }
 });

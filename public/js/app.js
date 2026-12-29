@@ -197,7 +197,7 @@ async function showAccount(main) {
         picker(
           t.theme,
           { onchange: (event) => setTheme(event.target.value) },
-          ['', 'light', 'grey', 'dark'].map((value) => ({ value, name: t.themes[value || 'device'] })),
+          ['', 'light', 'dark'].map((value) => ({ value, name: t.themes[value || 'device'] })),
           localStorage.getItem('theme') ?? '',
         ),
       ),
@@ -344,12 +344,17 @@ const ICONS = {
 
 const SHOW = { recipes: showRecipes, lists: showLists, week: showWeek, account: showAccount };
 
-function draw() {
+// `y` is how far down the new page starts
+function draw(y = 0) {
   say('');
   document.documentElement.lang = language;
   if (!user) {
     document.title = 'Porslin';
-    document.body.replaceChildren(welcomePage(), notice);
+    const old = document.querySelector('.welcome');
+    const page = welcomePage();
+    // Changing the language must not empty the form
+    for (const input of page.querySelectorAll('input')) input.value = old?.querySelector(`[name=${input.name}]`)?.value ?? '';
+    document.body.replaceChildren(page, notice);
     return;
   }
   const [first, ...rest] = location.hash.slice(1).split('/');
@@ -382,7 +387,10 @@ function draw() {
       if (main.isConnected) {
         old?.remove();
         main.hidden = false;
-        window.scrollTo(0, history.state?.y ?? 0);
+        const top = history.state?.y ?? y;
+        // A shorter week can't scroll as far
+        if (y) main.style.minHeight = `${top + window.innerHeight - main.offsetTop}px`;
+        window.scrollTo(0, top);
       }
       done();
     };
@@ -405,9 +413,11 @@ window.addEventListener('scroll', () => {
   clearTimeout(saving);
   saving = setTimeout(() => history.replaceState({ y: window.scrollY }, ''), 150);
 });
-window.addEventListener('hashchange', () => {
+const WEEK = /#week(\/[\d-]+)?$/;
+window.addEventListener('hashchange', ({ oldURL, newURL }) => {
   clearTimeout(saving);
-  draw();
+  // Changing week stays in the same place
+  draw(WEEK.test(oldURL) && WEEK.test(newURL) ? window.scrollY : 0);
 });
 
 if (navigator.serviceWorker) {

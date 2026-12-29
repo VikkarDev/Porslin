@@ -12,8 +12,8 @@ async function loadTexts(code) {
 }
 
 export async function setLanguage(next) {
-  english ??= await loadTexts('en');
-  const own = next === 'en' ? english : await loadTexts(next);
+  const [first, own] = await Promise.all([english ?? loadTexts('en'), next === 'en' ? {} : loadTexts(next)]);
+  english = first;
   t = { ...english, ...own };
   for (const group of ['errors', 'sections']) t[group] = { ...english[group], ...own[group] };
   language = next;
@@ -70,18 +70,22 @@ export const errorText = (error) => t.errors[error.message] ?? t.errors.other;
 export async function api(method, path, body = {}) {
   const photo = body instanceof Blob;
   let answer;
+  // Only for requests that are safe to repeat. AbortSignal.timeout needs iOS 16.
+  const stop = new AbortController();
+  const timer = (method === 'GET' || path.endsWith('/changes')) && setTimeout(() => stop.abort(), 10_000);
   try {
     const response = await fetch(`/api/${path}`, {
       method,
       headers: method === 'POST' ? { 'content-type': photo ? body.type : 'application/json' } : {},
       body: method === 'POST' ? (photo ? body : JSON.stringify(body)) : undefined,
-      // Only for requests that are safe to repeat
-      signal: method === 'GET' || path.endsWith('/changes') ? AbortSignal.timeout(10_000) : undefined,
+      signal: stop.signal,
     });
     // Not JSON: a proxy error or a wifi login page
     answer = await response.json();
   } catch {
     throw new Error('network');
+  } finally {
+    clearTimeout(timer);
   }
   if (answer.error === 'login_needed') {
     window.dispatchEvent(new Event('loggedout'));

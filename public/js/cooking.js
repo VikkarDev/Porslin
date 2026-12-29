@@ -31,7 +31,7 @@ let showTimers = () => {};
 // On every page, so the time can't pass unnoticed in the shopping list
 export const alarm = h('button', { class: 'alarm', hidden: true });
 alarm.onclick = () => {
-  clearInterval(beeping);
+  stopBeeping();
   alarm.hidden = true;
   timers = timers.filter((timer) => timer !== ringing);
   ringing = undefined;
@@ -63,8 +63,19 @@ function ring({ name, step }) {
   alarm.replaceChildren(h('span', { role: 'alert' }, fill(t.timeUp, { name, n: step + 1 })), h('strong', {}, t.stop));
   alarm.hidden = false;
   const until = Date.now() + 60_000;
+  playOnSilent(true);
   beep();
-  beeping = setInterval(() => (Date.now() < until ? beep() : clearInterval(beeping)), 1500);
+  beeping = setInterval(() => (Date.now() < until ? beep() : stopBeeping()), 1500);
+}
+
+function stopBeeping() {
+  clearInterval(beeping);
+  playOnSilent(false);
+}
+
+// For iPhones, which can't vibrate either. It pauses music, so only while ringing.
+function playOnSilent(on) {
+  if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto';
 }
 
 function beep() {

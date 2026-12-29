@@ -16,7 +16,7 @@ const phoneStorage = () => {
   return values;
 };
 
-const { setOwner, addChanges, listNow, sync, syncAll, isWaiting, showKept, showRecipesKept, forget, foodNow, loadPrices, pricesNow } = await import('../public/js/offline.js');
+const { setOwner, addChanges, listNow, sync, syncAll, isWaiting, showKept, showRecipesKept, recipesChanged, forget, foodNow, loadPrices, pricesNow } = await import('../public/js/offline.js');
 const { setLanguage, setPrices } = await import('../public/js/page.js');
 const { costOf } = await import('../public/js/prices.js');
 const realFetch = globalThis.fetch;
@@ -212,10 +212,15 @@ test('recipes open without signal, also ones that were never opened', async (t) 
   assert.deepEqual(await show(), [false, 'Soup,Pie']);
   assert.deepEqual(await show(pie), [false, 'Pie']);
 
-  // The old text doesn't flash by after a change
-  await Alex('POST', `recipes/${pie}`, { title: 'Crumble', version: 1 });
+  // The old text doesn't flash by after a change of your own
+  await Alex('POST', `recipes/${pie}`, { title: 'Cake', version: 1 });
+  recipesChanged();
   state.signal = 'good';
-  assert.deepEqual(await show(pie), [true, 'Crumble']);
+  assert.deepEqual(await show(pie), [true, 'Cake']);
+  assert.deepEqual(await show(), [true, 'Soup,Cake']);
+  // Someone else's comes a moment after the kept one
+  await Alex('POST', `recipes/${pie}`, { title: 'Crumble', version: 2 });
+  assert.deepEqual(await show(pie), [true, 'Cake', 'Crumble']);
   state.signal = 'none';
   assert.deepEqual(await show(pie), [false, 'Crumble']);
   assert.deepEqual(await show(soup), [false, 'Soup']);

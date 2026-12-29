@@ -9,7 +9,7 @@ Texts you leave out are shown in English, so a half-finished translation works t
 
 `foods` decides which shop section an item lands in. Put the words people in your country write on their lists there, separated by commas. Give plurals too, unless they only add an "s". The end of a word is enough, so "bread" also finds "flatbread". A family can use words from every language at once.
 
-`portions`, `portionsEach`, `left`, `pricesMissing`, `itemsAdded` and `itemsRemoved` can have the plural forms your language needs: `zero`, `one`, `two`, `few`, `many` and `other`. Only `other` is required.
+`portions`, `pieces`, `portionsEach`, `left`, `pricesMissing`, `showFound`, `itemsAdded` and `itemsRemoved` can have the plural forms your language needs: `zero`, `one`, `two`, `few`, `many` and `other`. Only `other` is required.
 
 `units` is the menu for how much you bought. Use words the app recognises (see below), and one that only means "pieces".
 
