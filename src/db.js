@@ -91,6 +91,9 @@ const migrations = [
      name TEXT PRIMARY KEY,
      value TEXT NOT NULL
    ) STRICT;`,
+  `ALTER TABLE items ADD COLUMN added_by INTEGER REFERENCES users(id) ON DELETE SET NULL;`,
+  // JSON, null until something is chosen
+  `ALTER TABLE users ADD COLUMN look TEXT;`,
 ];
 
 export function openDb(dataDir) {

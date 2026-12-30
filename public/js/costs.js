@@ -1,7 +1,7 @@
 // Costs and price forms for lists, recipes and weeks
 import { mondayOf, today } from './dates.js';
 import { amountText, parseIngredient } from './ingredients.js';
-import { foodNow, loadPrices, pricesNow, showKept } from './offline.js';
+import { drawNew, foodNow, loadPrices, onNews, pricesNow, showKept, showOffline, syncLists } from './offline.js';
 import { api, count, currencySign, errorText, field, fill, form, h, language, leaveTo, money, picker, say, searchField, t, wordsIn } from './page.js';
 import { costOf, costsIn, priceOf, sizeOf, unitChoices, usualSize } from './prices.js';
 
@@ -258,9 +258,18 @@ export async function allPricesPage(main, top) {
     );
   }
 
-  const answer = await showKept('prices', 'prices', () => {
+  const drawPrices = drawNew(() => {
     if (!main.hasChildNodes()) main.append(...top, where, find, shown);
-    if (!editing) draw();
+    draw();
   });
-  if (!answer) where.before(h('p', { class: 'help offline', role: 'status' }, t.offline));
+  const load = async () => {
+    const update = () => editing || drawPrices([pricesNow(), foodNow(mondayOf(today()))]);
+    const answer = await showKept('prices', 'prices', update);
+    showOffline(main, !answer, (note) => where.before(note));
+    if (!answer) return;
+    await syncLists();
+    if (main.isConnected) update();
+  };
+  await load();
+  onNews(main, load);
 }

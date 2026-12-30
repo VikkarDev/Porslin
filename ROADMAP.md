@@ -12,7 +12,6 @@ Porslin fills the week from your own recipes, and you swap what you don't want. 
 
 ## Small things along the way
 
-- Suggestions while you type on a shopping list.
 - Shop sections in the same order as in your shop.
 - Copy an earlier week.
 - Headings in ingredients and steps, such as "Sauce".

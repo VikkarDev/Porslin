@@ -1,19 +1,25 @@
-// Loaded before the page is drawn, so dark mode doesn't flash white
+// Loaded before the page is drawn, so nothing flashes
 const device = matchMedia('(prefers-color-scheme: dark)');
 
-function showTheme() {
+// Older versions only kept the theme
+const lookNow = () => JSON.parse(localStorage.getItem('look')) ?? { theme: localStorage.getItem('theme') };
+
+function showLook() {
   const root = document.documentElement;
-  const chosen = localStorage.getItem('theme');
-  root.dataset.theme = ['light', 'dark'].includes(chosen) ? chosen : device.matches ? 'dark' : 'light';
+  const { theme, colour = '', size = '', recipes = '' } = lookNow();
+  const isDark = theme === 'dark' || (theme !== 'light' && device.matches);
+  Object.assign(root.dataset, { theme: isDark ? 'dark' : 'light', colour, size, recipes });
   document.querySelector('meta[name=theme-color]').content = getComputedStyle(root).getPropertyValue('--page');
 }
 
-// Without a theme it follows the device
-function setTheme(theme) {
-  if (theme) localStorage.setItem('theme', theme);
-  else localStorage.removeItem('theme');
-  showTheme();
+function setLook(look) {
+  localStorage.removeItem('look');
+  if (look) {
+    localStorage.setItem('look', JSON.stringify(look));
+    localStorage.removeItem('theme');
+  }
+  showLook();
 }
 
-device.addEventListener('change', showTheme);
-showTheme();
+device.addEventListener('change', showLook);
+showLook();

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { gzip, gzipSync } from 'node:zlib';
 import about from '../package.json' with { type: 'json' };
+import { LOOKS } from '../public/js/looks.js';
 import { CURRENCIES } from '../public/js/prices.js';
 import { checkPassword, guessLimit, hashPassword, makeSetupCode, network, sessions } from './auth.js';
 import { dailyBackup } from './backup.js';
@@ -137,6 +138,9 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
   const changePassword = db.prepare('UPDATE users SET password = ? WHERE id = ? AND password = ?');
   const nameOf = db.prepare('SELECT username FROM users WHERE id = ?');
   const setting = db.prepare('SELECT value FROM settings WHERE name = ?');
+  const changes = db.prepare('SELECT total_changes() AS n');
+  // The count starts over when the server does
+  const started = randomUUID();
   const setSetting = db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)');
 
   let setupCode = countUsers.get().n === 0 ? makeSetupCode() : null;
@@ -177,7 +181,7 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
     'GET /api/me': {
       open: true,
       run: (ctx) => ({
-        user: ctx.user ? shown(ctx.user) : null,
+        user: ctx.user ? { ...shown(ctx.user), look: JSON.parse(ctx.user.look) } : null,
         setup: setupCode !== null,
         languages,
         passwordMin,
@@ -187,6 +191,8 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
         version: ctx.user ? about.version : undefined,
       }),
     },
+    // Another answer than last time: someone has changed something
+    'GET /api/news': { run: () => ({ v: `${started} ${changes.get().n}` }) },
     'POST /api/setup': {
       open: true,
       async run(ctx) {
@@ -233,6 +239,16 @@ export function createApp({ dataDir, ipHeader, passwordMin = 12 }) {
     'POST /api/me/language': {
       run(ctx) {
         db.prepare('UPDATE users SET language = ? WHERE id = ?').run(validLanguage(ctx.body.language), ctx.user.id);
+        return {};
+      },
+    },
+    'POST /api/me/look': {
+      run(ctx) {
+        const look = Object.entries(LOOKS).map(([name, choices]) => {
+          if (!choices.includes(ctx.body[name])) throw new Refused(400, 'bad_request');
+          return [name, ctx.body[name]];
+        });
+        db.prepare('UPDATE users SET look = ? WHERE id = ?').run(JSON.stringify(Object.fromEntries(look)), ctx.user.id);
         return {};
       },
     },

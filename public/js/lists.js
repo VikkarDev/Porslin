@@ -1,8 +1,9 @@
 // #lists, #lists/new, #lists/prices, #lists/prices/shop/new, #lists/prices/shop/2, #lists/7, #lists/7/edit, #lists/7/prices, #lists/7/shop, #lists/7/shop/new, #lists/7/shop/2
 import { addCosts, allPricesPage, costLine, number, oneOfEach, priceInput, pricesHelp, toPrice } from './costs.js';
+import { foodCalled, suggest } from './foods.js';
 import { addUp, amountText, ingredientKey, parseIngredient, toBuy } from './ingredients.js';
-import { addChanges, canWait, forget, isWaiting, listNow, loadPrices, pricesNow, showKept, sync } from './offline.js';
-import { api, confirmSection, count, currencySign, errorText, field, fill, form, h, language, leaveTo, money, picker, portionsRow, printButton, say, showPrices, t, tick } from './page.js';
+import { addChanges, canWait, drawNew, foodNow, forget, isWaiting, keyFor, listNow, loadPrices, onNews, pricesNow, rememberTyped, showKept, showOffline, sync, typedBefore } from './offline.js';
+import { api, confirmSection, count, currencySign, errorText, field, fill, form, h, language, leaveTo, money, picker, portionsRow, printButton, say, screenSwitch, showPrices, t, tick } from './page.js';
 import { costOf } from './prices.js';
 import { swipe } from './swipe.js';
 
@@ -42,6 +43,16 @@ function nameAndAmount(ingredient) {
   return amount ? `${ingredient.name}, ${amount}` : ingredient.name;
 }
 
+const nameIn = (text) => parseIngredient(text).name;
+
+// Everything this phone knows that people buy
+const knownNames = () => [
+  ...typedBefore(),
+  ...[...foodNow().items, ...pricesNow().prices.map(({ text }) => text ?? '')].map(nameIn).filter(Boolean),
+  // The most common food first, so milk comes before mint
+  ...Object.values(t.foods).flatMap((words) => words.split(/\s*,\s*/)).sort((a, b) => Boolean(foodCalled(b)) - Boolean(foodCalled(a))),
+];
+
 // The heading with a button, and the tabs
 const topOf = (button, chosen) => [
   h('div', { class: 'top' }, h('h1', {}, t.lists), button),
@@ -57,18 +68,21 @@ const topOf = (button, chosen) => [
 
 async function overview(main) {
   if (showPrices) swipe(main, { left: () => (location.hash = 'lists/prices') });
-  const answer = await showKept('lists', 'lists', ({ lists }) => {
+  const draw = drawNew(({ lists }) => {
     main.replaceChildren();
     overviewPage(main, lists);
   });
-  if (!answer) {
-    main.querySelector('.tabs').after(h('p', { class: 'help offline', role: 'status' }, t.offline));
-    return;
-  }
-  // Fetch them all now so they're there offline
-  const keys = answer.lists.map(({ id }) => `list ${id}`);
-  forget((key) => key.startsWith('list ') && !keys.includes(key));
-  for (const { id } of answer.lists) sync(id).catch(() => {});
+  const load = async () => {
+    const answer = await showKept('lists', 'lists', draw);
+    showOffline(main, !answer, (note) => (main.querySelector('.tabs') ?? main.querySelector('.top')).after(note));
+    if (!answer) return;
+    // Fetch them all now so they're there offline
+    const keys = answer.lists.map(({ id }) => `list ${id}`);
+    forget((key) => key.startsWith('list ') && !keys.includes(key));
+    for (const { id } of answer.lists) sync(id).catch(() => {});
+  };
+  await load();
+  onNews(main, load);
 }
 
 const leftOn = (items) => items.filter(({ done }) => !done).length;
@@ -368,7 +382,7 @@ function listPage(main, id) {
         'label',
         { class: 'check' },
         tick({ id: `tick ${id}`, checked: done, onchange: (event) => change({ do: 'done', id, done: event.target.checked }) }),
-        h('span', {}, nameAndAmount(parsed)),
+        h('span', {}, nameAndAmount(parsed), ' ', item.by ? h('span', { class: 'by' }, item.by) : null),
       ),
       price === null ? null : h('span', { class: 'help price' }, money(price)),
       h('button', { id: `change ${id}`, class: 'dots', 'aria-label': fill(t.changeItem, { name: parsed.name }), onclick: edit }, '•••'),
@@ -426,7 +440,43 @@ function listPage(main, id) {
     maxlength: 200,
     autocomplete: 'off',
     enterkeyhint: 'done',
+    oninput: showSuggestions,
+    onfocus: showSuggestions,
   });
+  // Preventing mousedown keeps the phone's keyboard open
+  const suggestions = h('ul', {
+    class: 'items suggestions',
+    'aria-label': t.suggestions,
+    hidden: true,
+    onmousedown: (event) => event.preventDefault(),
+  });
+
+  function add(text) {
+    input.value = '';
+    suggestions.hidden = true;
+    input.focus();
+    if (!text) return;
+    const { name, amount } = parseIngredient(text);
+    const isIt = (item) => !item.done && nameIn(item.text).toLowerCase() === name.toLowerCase();
+    if (amount === null && listNow(id).items.some(isIt)) return say(fill(t.alreadyThere, { name }));
+    change({ do: 'add', id: newId(), text });
+    rememberTyped(name);
+  }
+
+  function showSuggestions() {
+    const text = input.value.trim();
+    const typed = nameIn(text);
+    const amount = text.slice(0, text.length - typed.length);
+    const onList = listNow(id).items.filter(({ done }) => !done).map((item) => nameIn(item.text));
+    const found = suggest(typed, knownNames(), onList).map((name) => amount + name);
+    suggestions.hidden = !found.length;
+    suggestions.replaceChildren(
+      ...found.map((item) =>
+        h('li', {}, h('button', { type: 'button', class: 'item', onclick: () => add(item) }, h('span', {}, nameAndAmount(parseIngredient(item))))),
+      ),
+    );
+  }
+
   main.append(
     title,
     left,
@@ -436,18 +486,19 @@ function listPage(main, id) {
         class: 'add',
         onsubmit(event) {
           event.preventDefault();
-          const text = input.value.trim();
-          input.value = '';
-          input.focus();
-          if (text) change({ do: 'add', id: newId(), text });
+          add(input.value.trim());
         },
+        onkeydown: ({ key }) => key === 'Escape' && (suggestions.hidden = true),
+        onfocusout: ({ currentTarget, relatedTarget }) => currentTarget.contains(relatedTarget) || (suggestions.hidden = true),
       },
       input,
+      suggestions,
       h('button', { class: 'main' }, t.add),
     ),
     offline,
     where,
     cost,
+    screenSwitch(keyFor('screen')) ?? '',
     shown,
     printButton(),
   );

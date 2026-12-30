@@ -8,7 +8,7 @@ Recipes, meal planning and shopping lists for the family, on your own server.
 - Cross off ingredients and steps while you cook, and keep the phone's screen on.
 - Cooking mode: one step at a time in big text, with the ingredients it needs and a timer.
 - One week plan for the whole family. Choose how many portions you need and add a whole week to a shopping list. The same ingredients are added together.
-- Private or shared shopping lists, sorted by shop section. Removed something by mistake? Undo it.
+- Private or shared shopping lists, sorted by shop section, with suggestions while you type. Removed something by mistake? Undo it.
 - See about what a recipe, a week and a shopping list cost. Type in a price once and it is remembered, also for other amounts. If you shop in several places, compare them. The admin picks the currency, or turns prices off.
 - Recipes, lists and the week open without signal. Changes to lists are sent when you're back online.
 - Print the week, a recipe or a list.

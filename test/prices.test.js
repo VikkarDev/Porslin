@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { suggest } from '../public/js/foods.js';
 import { costOf, costsIn, sizeOf, unitChoices } from '../public/js/prices.js';
 import { family, fresh } from './helpers.js';
 
@@ -78,6 +79,16 @@ test('no food has the same name as another', () => {
   const lines = readFileSync(new URL('../public/js/foods.js', import.meta.url), 'utf8').match(/^\d+ \d+ .+$/gm);
   const names = lines.flatMap((line) => line.replace(/^\d+ \d+ /, '').split(', '));
   assert.deepEqual(names.filter((name, n) => names.indexOf(name) !== n), []);
+});
+
+test('suggestions while typing', () => {
+  const names = ['Yellow onions', 'oat milk', 'milk', 'Milk', 'minced beef', 'mince', 'onion', 'onions', 'mineral water', 'mint'];
+  assert.deepEqual(suggest('m', names, []), [], 'one letter says too little');
+  assert.deepEqual(suggest('MI', names, []), ['milk', 'minced beef', 'mince', 'mineral water']);
+  assert.deepEqual(suggest('milk', names, []), ['milk', 'oat milk'], 'what starts with it comes first');
+  assert.deepEqual(suggest('onio', names, []), ['onion', 'Yellow onions'], 'one and many are the same');
+  assert.deepEqual(suggest('milk', names, ['Milk']), ['oat milk'], 'not what is on the list already');
+  assert.deepEqual(suggest('ilk', names, []), [], 'only whole words');
 });
 
 test('prices can be saved without a list', async (t) => {

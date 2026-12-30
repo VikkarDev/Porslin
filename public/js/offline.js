@@ -1,5 +1,5 @@
 // Copies of recipes, lists and weeks, plus changes that haven't been sent, in localStorage
-import { api, showPrices } from './page.js';
+import { api, h, showPrices, t } from './page.js';
 import { sizeOf } from './prices.js';
 
 // Per user, phones can be shared
@@ -37,6 +37,43 @@ export async function showKept(key, path, draw) {
     if (!old || !canWait(problem)) throw problem;
     return null;
   }
+}
+
+let news;
+let asking = false;
+export async function askNews() {
+  if (asking) return;
+  asking = true;
+  const before = news;
+  news = (await api('GET', 'news').catch(() => null))?.v ?? null;
+  asking = false;
+  // The first time the page has just been fetched
+  if (news && before !== undefined && news !== before) window.dispatchEvent(new Event('news'));
+}
+
+// Runs `update` when someone in the family has changed something, until the page is left
+export function onNews(main, update) {
+  window.addEventListener('news', function again() {
+    if (main.isConnected) update().catch(() => {});
+    else window.removeEventListener('news', again);
+  });
+}
+
+// Drawing again what's already there would lose a tap
+export function drawNew(draw) {
+  let last;
+  return (now, ...more) => {
+    const text = JSON.stringify(now);
+    if (text === last) return;
+    last = text;
+    draw(now, ...more);
+  };
+}
+
+export function showOffline(main, isOffline, add) {
+  const shown = main.querySelector('.offline');
+  if (!isOffline) shown?.remove();
+  else if (!shown) add(h('p', { class: 'help offline', role: 'status' }, t.offline));
 }
 
 export const pricesNow = () => (showPrices && read('prices')) || { shops: [], prices: [] };
@@ -120,8 +157,8 @@ export const isWaiting = (list) => waitingFor(list).length > 0;
 
 // Same as `change` in src/lists.js
 function apply(items, change) {
-  const { id, text, section = 'other', done = false, prices = [] } = change;
-  if (change.do === 'add') return items.some((item) => item.id === id) ? items : [...items, { id, text, section, done, prices }];
+  const { id, text, section = 'other', done = false, by = null, prices = [] } = change;
+  if (change.do === 'add') return items.some((item) => item.id === id) ? items : [...items, { id, text, section, done, by, prices }];
   if (change.do === 'remove') return items.filter((item) => item.id !== id);
   if (change.do === 'price') {
     const { price, shop } = change;
@@ -145,15 +182,21 @@ export function listNow(list) {
   return { shops: [], ...saved, shop: chosen.shop, items: changes.reduce(apply, saved.items) };
 }
 
+const kept = (start) => Object.keys(localStorage).filter((key) => key.startsWith(owner + start)).map((key) => key.slice((owner + start).length));
+
 // Everything on the lists, and the ingredients planned from `monday` on
 export function foodNow(monday) {
-  const kept = (start) => Object.keys(localStorage).filter((key) => key.startsWith(owner + start)).map((key) => key.slice((owner + start).length));
   const weeks = kept('week ').filter((day) => day >= monday);
   return {
     items: kept('list ').flatMap((id) => listNow(Number(id)).items.map(({ text }) => text)),
     ingredients: weeks.flatMap((day) => read(`week ${day}`).meals.map(({ ingredients }) => ingredients ?? '')).join('\n'),
   };
 }
+
+// What this person has typed on lists, the newest first
+export const typedBefore = () => read('typed') ?? [];
+export const rememberTyped = (name) =>
+  write('typed', [name, ...typedBefore().filter((old) => old.toLowerCase() !== name.toLowerCase())].slice(0, 200));
 
 export function addChanges(list, changes) {
   let n = waiting().at(-1)?.n ?? 0;
@@ -206,6 +249,8 @@ async function run(list) {
   } while (isWaiting(list));
   if (refused) throw refused;
 }
+
+export const syncLists = () => Promise.all(kept('list ').map((id) => sync(Number(id)).catch(() => {})));
 
 export async function syncAll() {
   let refused = null;

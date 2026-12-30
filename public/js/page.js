@@ -72,7 +72,7 @@ export async function api(method, path, body = {}) {
   let answer;
   // Only for requests that are safe to repeat. AbortSignal.timeout needs iOS 16.
   const stop = new AbortController();
-  const timer = (method === 'GET' || path.endsWith('/changes')) && setTimeout(() => stop.abort(), 10_000);
+  const timer = (method === 'GET' || path === 'week' || path.endsWith('/changes')) && setTimeout(() => stop.abort(), 10_000);
   try {
     const response = await fetch(`/api/${path}`, {
       method,
@@ -140,7 +140,7 @@ export function say(text, undo) {
     notice.append(h('button', { onclick }, t.undo));
   }
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => notice.replaceChildren(), undo ? 10_000 : 6000);
+  noticeTimer = setTimeout(() => notice.replaceChildren(), undo || text === t.saving ? 10_000 : 6000);
 }
 
 const EYE = 'M2 12c2.500-4.500 6-6.500 10-6.500s7.500 2 10 6.500c-2.500 4.500-6 6.500-10 6.500S4.500 16.500 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
@@ -228,6 +228,35 @@ export const searchField = (value, onsearch, label = t.searchRecipes) =>
 
 export const tick = (props) => h('input', { type: 'checkbox', ...props });
 
+// For phones and tablets, a computer's screen stays on anyway. With a `key` the choice is remembered on the device.
+export function screenSwitch(key) {
+  if (!navigator.wakeLock || !matchMedia('(pointer: coarse)').matches) return null;
+  let chosen = false;
+  let waiting = false;
+  const onchange = () => {
+    chosen = true;
+    if (key && box.checked) localStorage.setItem(key, 'on');
+    else if (key) localStorage.removeItem(key);
+    update();
+  };
+  const box = tick({ role: 'switch', checked: Boolean(key && localStorage.getItem(key)), onchange });
+  const update = keepScreenOn(
+    () => box.checked,
+    () => {
+      // iPhones want a tap first
+      if (!chosen && !waiting) {
+        waiting = true;
+        document.addEventListener('click', update, { once: true });
+        return;
+      }
+      box.checked = false;
+      if (chosen) say(t.screenFailed);
+    },
+  );
+  update();
+  return h('label', { class: 'switch' }, t.screenOn, box);
+}
+
 // "4 portions" with buttons for fewer and more
 export function portionsRow(texts, portions, onchange) {
   const shown = h('span', { 'aria-live': 'polite' }, count(texts, portions));
@@ -261,10 +290,18 @@ export function picker(label, props, options, chosen) {
   );
 }
 
+let leaving = false;
 // replace() so "back" doesn't return to the form
 export function leaveTo(page, message) {
   if (message) window.addEventListener('hashchange', () => say(message), { once: true });
+  leaving = location.hash !== `#${page}`;
   location.replace(`#${page}`);
+}
+// If the page changed because a form was left. Only true once.
+export function leftForm() {
+  const left = leaving;
+  leaving = false;
+  return left;
 }
 
 export function confirmSection(label, question, action) {

@@ -93,7 +93,7 @@ test('a removed item can be put back the way it was', async (t) => {
   await sync(id);
   const { items } = await Alex('GET', `lists/${id}`);
   assert.equal(items.length, 2);
-  assert.deepEqual(items.find((item) => item.id === ID(1)), { id: ID(1), text: 'milk', section: 'frozen', done: true, prices: [] });
+  assert.deepEqual(items.find((item) => item.id === ID(1)), { id: ID(1), text: 'milk', section: 'frozen', done: true, by: null, prices: [] });
 });
 
 test('an answer that gets lost doesn’t add things twice', async (t) => {

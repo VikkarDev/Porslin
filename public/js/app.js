@@ -1,12 +1,14 @@
-import { api, confirmSection, currencySign, errorText, field, fill, form, h, icon, language, notice, picker, say, setLanguage, setPrices, t, tick } from './page.js';
+import { api, confirmSection, currencySign, errorText, field, fill, form, h, icon, language, leaveTo, leftForm, notice, picker, say, setLanguage, setPrices, t, tick } from './page.js';
 import { alarm, stopTimers } from './cooking.js';
 import { showLists } from './lists.js';
-import { forget, keyFor, loadPrices, setOwner, showRecipesKept, syncAll } from './offline.js';
+import { mondayOf, today } from './dates.js';
+import { LOOKS } from './looks.js';
+import { askNews, forget, keyFor, loadPrices, setOwner, showRecipesKept, syncAll } from './offline.js';
 import { CURRENCIES } from './prices.js';
 import { showRecipes } from './recipes.js';
 import { showWeek } from './week.js';
 
-/* global setTheme */
+/* global lookNow, setLook */
 const PAGES = ['recipes', 'lists', 'week', 'account'];
 
 let user = null;
@@ -20,6 +22,9 @@ let version;
 // Picked on the login page, saved to the account after login
 let pickedAtLogin;
 
+// Not in the family list, its rows close when the page is drawn again
+const typedIn = () => [...document.querySelectorAll('form input')].filter((input) => !input.closest('.people'));
+
 function languageMenu(onpick) {
   return picker(
     t.language,
@@ -28,7 +33,10 @@ function languageMenu(onpick) {
       async onchange(event) {
         try {
           await onpick(event.target.value);
+          // Changing the language must not empty the forms
+          const typed = typedIn().map(({ value }) => value);
           await draw();
+          typedIn().forEach((input, n) => (input.value = typed[n] ?? input.value));
           document.getElementById('language').focus();
         } catch (problem) {
           event.target.value = language;
@@ -106,6 +114,7 @@ async function use(answer) {
   setPrices(currency, prices);
   if (user) {
     setOwner(user);
+    setLook(user.look);
     localStorage.setItem('me', JSON.stringify(answer));
     const last = localStorage.getItem(keyFor('page'));
     if (!location.hash && last) history.replaceState(null, '', `#${last}`);
@@ -114,6 +123,7 @@ async function use(answer) {
   await setLanguage(languages.some(({ code }) => code === wanted) ? wanted : 'en');
   draw();
   sendWaiting();
+  if (user) askNews();
 }
 
 const passwordField = (label, name, props, help) =>
@@ -134,6 +144,20 @@ async function sendWaiting() {
   if (refused) say(errorText(refused));
 }
 setInterval(sendWaiting, 30_000);
+
+function lookForNews() {
+  // An open list asks for itself
+  if (user && !document.hidden && !/^#lists\/\d+$/.test(location.hash)) askNews();
+}
+setInterval(lookForNews, 3000);
+document.addEventListener('visibilitychange', lookForNews);
+
+// The admin may have changed something for everyone
+window.addEventListener('news', async () => {
+  const answer = await api('GET', 'me').catch(() => null);
+  const isNew = answer?.user && user && JSON.stringify(answer) !== localStorage.getItem('me');
+  if (isNew && !document.querySelector('form, .cooking')) use(answer);
+});
 window.addEventListener('online', sendWaiting);
 document.addEventListener('visibilitychange', sendWaiting);
 
@@ -180,11 +204,38 @@ function welcomePage() {
   );
 }
 
-async function showAccount(main) {
-  const family = user.admin ? await familySection() : null;
+const WHEEL =
+  'M10.3 5.2L10.5 2.6L13.5 2.6L13.7 5.2L15.6 6L17.6 4.3L19.7 6.4L18 8.4L18.8 10.3L21.4 10.5L21.4 13.5L18.8 13.7L18 15.6L19.7 17.6L17.6 19.7L15.6 18L13.7 18.8L13.5 21.4L10.5 21.4L10.3 18.8L8.4 18L6.4 19.7L4.3 17.6L6 15.6L5.2 13.7L2.6 13.5L2.6 10.5L5.2 10.3L6 8.4L4.3 6.4L6.4 4.3L8.4 6zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z';
+
+function showSettings(main) {
+  const chosen = (name) => {
+    const own = lookNow()[name];
+    return LOOKS[name].includes(own) ? own : LOOKS[name][0];
+  };
+  async function choose(name, value) {
+    const before = lookNow();
+    const look = Object.fromEntries(Object.keys(LOOKS).map((one) => [one, one === name ? value : chosen(one)]));
+    setLook(look);
+    try {
+      await api('POST', 'me/look', look);
+      user.look = look;
+      keepAnswer();
+    } catch (problem) {
+      setLook(before);
+      await draw();
+      say(errorText(problem));
+    }
+  }
+  const menu = (name, label, texts) =>
+    picker(
+      label,
+      { onchange: (event) => choose(name, event.target.value) },
+      LOOKS[name].map((value) => ({ value, name: texts[value] })),
+      chosen(name),
+    );
   main.append(
     ...[
-      h('h1', {}, user.username),
+      h('h1', {}, t.settings),
       h(
         'section',
         {},
@@ -194,14 +245,46 @@ async function showAccount(main) {
           user.language = code;
           keepAnswer();
         }),
-        picker(
-          t.theme,
-          { onchange: (event) => setTheme(event.target.value) },
-          ['', 'light', 'dark'].map((value) => ({ value, name: t.themes[value || 'device'] })),
-          localStorage.getItem('theme') ?? '',
+        menu('theme', t.theme, t.themes),
+        h(
+          'fieldset',
+          { class: 'field colours' },
+          h('legend', {}, t.colour),
+          LOOKS.colour.map((value) =>
+            h(
+              'label',
+              {},
+              h('input', {
+                type: 'radio',
+                name: 'colour',
+                'data-colour': value,
+                checked: value === chosen('colour'),
+                onchange: () => choose('colour', value),
+              }),
+              t.colours[value],
+            ),
+          ),
         ),
+        menu('size', t.textSize, t.textSizes),
+        menu('recipes', t.recipes, t.recipeViews),
       ),
       user.admin ? pricesSection() : null,
+      h('button', { class: 'wide', onclick: () => leaveTo('account') }, t.done),
+    ].filter(Boolean),
+  );
+}
+
+async function showAccount(main, page) {
+  if (page === 'settings') return showSettings(main);
+  const family = user.admin ? await familySection() : null;
+  main.append(
+    ...[
+      h(
+        'div',
+        { class: 'top' },
+        h('h1', {}, user.username),
+        h('a', { class: 'button round settings', href: '#account/settings', 'aria-label': t.settings, title: t.settings }, icon(WHEEL)),
+      ),
       family,
       h(
         'section',
@@ -350,11 +433,7 @@ function draw(y = 0) {
   document.documentElement.lang = language;
   if (!user) {
     document.title = 'Porslin';
-    const old = document.querySelector('.welcome');
-    const page = welcomePage();
-    // Changing the language must not empty the form
-    for (const input of page.querySelectorAll('input')) input.value = old?.querySelector(`[name=${input.name}]`)?.value ?? '';
-    document.body.replaceChildren(page, notice);
+    document.body.replaceChildren(welcomePage(), notice);
     return;
   }
   const [first, ...rest] = location.hash.slice(1).split('/');
@@ -414,19 +493,42 @@ window.addEventListener('scroll', () => {
   saving = setTimeout(() => history.replaceState({ y: window.scrollY }, ''), 150);
 });
 const WEEK = /#week(\/[\d-]+)?$/;
+const pageIn = (url) => new URL(url).hash.replace(/^#week$/, `#week/${mondayOf(today())}`);
+// The page a form was opened from, and how far down it was
+let from = {};
 window.addEventListener('hashchange', ({ oldURL, newURL }) => {
   clearTimeout(saving);
+  if (leftForm()) return draw(pageIn(newURL) === from.page ? from.y : 0);
+  from = { page: pageIn(oldURL), y: window.scrollY };
   // Changing week stays in the same place
   draw(WEEK.test(oldURL) && WEEK.test(newURL) ? window.scrollY : 0);
 });
 
 if (navigator.serviceWorker) {
   const hadOne = navigator.serviceWorker.controller !== null;
-  navigator.serviceWorker.register('/sw.js').catch(console.error);
+  let outdated = false;
+  let opened = 0;
   // New version: reload if the app was just opened, otherwise wait so nothing typed is lost
+  const reload = () => {
+    const busy = document.querySelector('form:not(.add), .cooking') || document.querySelector('.add input')?.value;
+    if (outdated && !busy && performance.now() - opened < 10_000) location.reload();
+  };
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (hadOne && performance.now() < 10_000) location.reload();
+    outdated = hadOne;
+    reload();
   });
+  navigator.serviceWorker
+    .register('/sw.js')
+    .then((worker) => {
+      // Home screen apps can stay open for days
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        opened = performance.now();
+        reload();
+        worker.update().catch(() => {});
+      });
+    })
+    .catch(console.error);
 }
 
 start().catch(() => {

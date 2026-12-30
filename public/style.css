@@ -12,8 +12,6 @@
   --line: #d9d6d2;
   --wash: #f1efec;
   --red: #d42f1c;
-  --button: #d42f1c;
-  --button-dark: #b42413;
   --on-button: #fff;
   --today: #1b1a19;
   --on-today: #fff;
@@ -21,6 +19,33 @@
   --plate: url('/img/plate.svg');
   --arrow: url('/img/arrow.svg');
   color-scheme: light;
+}
+/* Each person picks one under Settings. --accent is for text and lines, --button for what has white text on it. */
+:root,
+[data-colour='red'] {
+  --accent: #d42f1c;
+  --button: #d42f1c;
+  --button-dark: #b42413;
+}
+[data-colour='orange'] {
+  --accent: #b84a00;
+  --button: #b84a00;
+  --button-dark: #973c00;
+}
+[data-colour='green'] {
+  --accent: #2c7a3f;
+  --button: #2c7a3f;
+  --button-dark: #226132;
+}
+[data-colour='blue'] {
+  --accent: #1f62b5;
+  --button: #1f62b5;
+  --button-dark: #184e91;
+}
+[data-colour='plum'] {
+  --accent: #8c3b7a;
+  --button: #8c3b7a;
+  --button-dark: #702e61;
 }
 /* "screen" so prints are always light */
 @media screen {
@@ -39,6 +64,31 @@
     --plate: url('/img/plate-dark.svg');
     --arrow: url('/img/arrow-dark.svg');
     color-scheme: dark;
+    --accent: #ff9c8c;
+  }
+  [data-theme='dark'][data-colour='orange'] {
+    --accent: #ffb27a;
+  }
+  [data-theme='dark'][data-colour='green'] {
+    --accent: #8fd6a0;
+  }
+  [data-theme='dark'][data-colour='blue'] {
+    --accent: #9cc4ff;
+  }
+  [data-theme='dark'][data-colour='plum'] {
+    --accent: #eaa6da;
+  }
+  [data-size='small'] {
+    font-size: 100%;
+  }
+  [data-size='large'] {
+    font-size: 122%;
+  }
+  /* The text there is big already, and the buttons have to fit */
+  @media (max-width: 27rem) {
+    [data-size='large']:has(.cooking) {
+      font-size: 106.25%;
+    }
   }
 }
 
@@ -439,6 +489,28 @@ section + .help {
   width: 100%;
   margin-bottom: 0.5rem;
 }
+@media screen {
+  [data-recipes='list'] .recipes {
+    display: block;
+    margin-top: 1rem;
+  }
+  [data-recipes='list'] .recipes li {
+    border-bottom: 1px solid var(--line);
+  }
+  [data-recipes='list'] .recipes a {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 0;
+    font-weight: 500;
+    text-align: left;
+  }
+  [data-recipes='list'] .recipes .plate {
+    flex: none;
+    width: 3.25rem;
+    margin: 0;
+  }
+}
 /* In the same corner with and without a photo */
 main:has(.edit) {
   position: relative;
@@ -628,8 +700,8 @@ main:has(.tabs) {
   text-decoration: none;
 }
 .tabs [aria-current] {
-  border-color: var(--red);
-  color: var(--red);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 input[type='checkbox'] {
   display: grid;
@@ -694,6 +766,47 @@ legend {
   padding: 0;
   font-weight: 500;
 }
+.top:has(.settings) {
+  flex-wrap: nowrap;
+}
+a.settings,
+a.settings:hover {
+  margin-right: -0.6875rem;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.colours {
+  display: flex;
+}
+.colours legend {
+  margin-bottom: 0.75rem;
+}
+.colours label {
+  display: grid;
+  flex: 1;
+  justify-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+.colours input {
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--button);
+  appearance: none;
+  cursor: pointer;
+}
+.colours input:checked {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
 .rows label {
   display: flex;
   flex: 1;
@@ -728,6 +841,7 @@ legend {
   flex: none;
 }
 .add {
+  position: relative;
   display: flex;
   gap: 0.5rem;
   margin: 1.25rem 0 1.75rem;
@@ -737,6 +851,19 @@ legend {
 }
 .add button.main {
   flex: none;
+}
+/* On top of the list, so nothing moves */
+.add .suggestions {
+  position: absolute;
+  inset: calc(100% + 0.625rem) 0 auto;
+  z-index: 1;
+  padding: 0 1.125rem;
+  border: 1px solid var(--ink);
+  border-radius: var(--corner);
+  background: var(--page);
+}
+.suggestions li:last-child {
+  border-bottom: 0;
 }
 main h2:has(+ .items) {
   margin-top: 1.75rem;
@@ -807,6 +934,13 @@ button.item span::first-letter {
 }
 .check span::first-letter {
   text-transform: uppercase;
+}
+/* A block of its own, so it isn't crossed over with the item */
+.check .by {
+  display: inline-block;
+  margin-left: 0.25rem;
+  color: var(--muted);
+  font-size: 0.875rem;
 }
 .cost {
   display: flex;
@@ -1225,7 +1359,7 @@ nav:has(~ main .cooking) {
   list-style: none;
 }
 .step strong {
-  color: var(--red);
+  color: var(--accent);
   font-weight: 600;
 }
 .move {
@@ -1361,14 +1495,14 @@ nav a:focus-visible {
   outline-offset: -4px;
 }
 nav a[aria-current] {
-  color: var(--red);
-  border-color: var(--red);
+  color: var(--accent);
+  border-color: var(--accent);
   font-weight: 600;
 }
-:is(nav, .edit, .eye) svg {
+:is(nav, .edit, .eye, .settings) svg {
   width: 1.625rem;
 }
-:is(nav, .edit, .timers, .eye) svg {
+:is(nav, .edit, .timers, .eye, .settings) svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
@@ -1396,7 +1530,7 @@ nav a[aria-current] {
     font-size: 1rem;
   }
   nav a[aria-current] {
-    border-color: var(--red);
+    border-color: var(--accent);
   }
   main {
     padding-top: 2.75rem;
@@ -1474,6 +1608,7 @@ nav a[aria-current] {
   .where,
   .cost,
   .price,
+  .check .by,
   .today strong span,
   button.wide {
     display: none;

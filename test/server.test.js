@@ -32,7 +32,7 @@ test('login works, ignores upper and lower case, and never shows the password', 
   const answer = await call.login(' émile ', 'first password');
   assert.equal(answer.status, 200);
   assert.match(answer.set, /HttpOnly; SameSite=Lax/);
-  assert.deepEqual(Object.keys((await call('GET', 'me')).user), ['id', 'username', 'admin', 'language']);
+  assert.deepEqual(Object.keys((await call('GET', 'me')).user), ['id', 'username', 'admin', 'language', 'look']);
   assert.ok(!JSON.stringify(await admin('GET', 'users')).includes('password'));
   assert.match((await admin('POST', 'me/password', { current: ADMIN.password, next: 'newer password' }, { 'x-forwarded-proto': 'https,http' })).set, /; Secure/);
 });
@@ -148,8 +148,8 @@ test("the admin's new password wins over a change at the same moment", async (t)
 test('nothing works without login, and family accounts only for the admin', async (t) => {
   const { browser, admin } = await fresh(t);
   const call = browser();
-  for (const [method, path] of [['GET', 'users'], ['POST', 'users'], ['DELETE', 'users/1'], ['POST', 'me/password'], ['GET', 'nothing'],
-    ['GET', 'recipes'], ['POST', 'recipes'], ['GET', 'recipes/1'], ['DELETE', 'recipes/1'], ['GET', 'recipes/1/photo'], ['POST', 'recipes/1/photo'], ['POST', 'recipes/1/photo/small'], ['POST', 'recipes/read'], ['GET', 'recipes/download'],
+  for (const [method, path] of [['GET', 'users'], ['POST', 'users'], ['DELETE', 'users/1'], ['POST', 'me/password'], ['POST', 'me/look'], ['GET', 'nothing'],
+    ['GET', 'news'], ['GET', 'recipes'], ['POST', 'recipes'], ['GET', 'recipes/1'], ['DELETE', 'recipes/1'], ['GET', 'recipes/1/photo'], ['POST', 'recipes/1/photo'], ['POST', 'recipes/1/photo/small'], ['POST', 'recipes/read'], ['GET', 'recipes/download'],
     ['GET', 'family'], ['GET', 'lists'], ['GET', 'lists/1'], ['POST', 'lists/1/changes'], ['DELETE', 'lists/1']]) {
     assert.equal((await call(method, path, method === 'POST' ? {} : undefined)).error, 'login_needed', path);
   }
@@ -294,6 +294,40 @@ test('only what is new is sent', async (t) => {
   assert.match(await page.text(), /modulepreload" href="\/js\/app\.js/);
   assert.equal((await fetch(base, { headers: { 'accept-encoding': 'identity' } })).headers.get('content-encoding'), null);
   assert.equal((await fetch(base, { headers: { 'if-none-match': page.headers.get('etag') } })).status, 304);
+});
+
+test('everyone has their own look', async (t) => {
+  const site = await fresh(t);
+  const { Kim } = await family(site, 'Kim');
+  const lookOf = async (who) => (await who('GET', 'me')).user.look;
+  const look = { theme: 'dark', colour: 'green', size: 'large', recipes: 'list' };
+  assert.equal(await lookOf(Kim), null);
+  assert.equal((await Kim('POST', 'me/look', { ...look, extra: 'x' })).status, 200);
+  assert.deepEqual(await lookOf(Kim), look);
+  assert.equal(await lookOf(site.admin), null);
+  for (const wrong of [{}, { ...look, colour: 'pink' }, { ...look, size: 3 }, { ...look, theme: ['dark'] }]) {
+    assert.equal((await Kim('POST', 'me/look', wrong)).error, 'bad_request');
+  }
+  assert.deepEqual(await lookOf(Kim), look);
+});
+
+test('everyone is told when something has changed', async (t) => {
+  const site = await fresh(t);
+  const { Kim } = await family(site, 'Kim');
+  const news = async () => (await Kim('GET', 'news')).v;
+  const before = await news();
+  await site.admin('GET', 'recipes');
+  assert.equal(await news(), before, 'reading is not news');
+  const seen = new Set([before]);
+  const { id } = await site.admin('POST', 'recipes', SOUP);
+  seen.add(await news());
+  await site.admin('POST', 'week', { day: '2027-01-04', meal: 'dinner', recipe: id });
+  seen.add(await news());
+  await site.admin('POST', 'settings', { currency: 'EUR', prices: true });
+  seen.add(await news());
+  await site.admin('DELETE', `recipes/${id}`);
+  seen.add(await news());
+  assert.equal(seen.size, 5);
 });
 
 test('the list gets small photos', async (t) => {

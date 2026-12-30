@@ -42,9 +42,12 @@ export function listRoutes(db, sections, guess) {
   const addMember = db.prepare(`INSERT OR IGNORE INTO list_members (list_id, user_id)
     SELECT lists.id, users.id FROM lists, users WHERE lists.id = ? AND users.id = ? AND users.id <> owner_id`);
 
-  const items = db.prepare('SELECT id, text, section, done FROM items WHERE list_id = ? ORDER BY position');
+  // `by` is who added it, null for your own
+  const items = db.prepare(`SELECT items.id, text, section, done, username AS "by"
+    FROM items LEFT JOIN users ON users.id = added_by AND users.id <> :me WHERE list_id = :list ORDER BY position`);
   const countItems = db.prepare('SELECT count(*) AS n FROM items WHERE list_id = ?');
-  const addItem = db.prepare('INSERT OR IGNORE INTO items (id, list_id, text, section, done) VALUES (?, ?, ?, ?, ?)');
+  const addItem = db.prepare(`INSERT OR IGNORE INTO items (id, list_id, text, section, done, added_by)
+    VALUES (?, ?, ?, ?, ?, coalesce((SELECT id FROM users WHERE username = ?), ?))`);
   const setDone = db.prepare('UPDATE items SET done = ? WHERE id = ? AND list_id = ?');
   const setText = db.prepare('UPDATE items SET text = ? WHERE id = ? AND list_id = ?');
   const setSection = db.prepare('UPDATE items SET section = ? WHERE id = ? AND list_id = ? RETURNING text');
@@ -106,16 +109,16 @@ export function listRoutes(db, sections, guess) {
       mine: owner_id === ctx.user.id,
       shop,
       shops: shops.all(),
-      items: items.all(id).map((item) => ({ ...item, done: item.done === 1, prices: findPrices.all(sizeOf(item.text).name) })),
+      items: items.all({ list: id, me: ctx.user.id }).map((item) => ({ ...item, done: item.done === 1, prices: findPrices.all(sizeOf(item.text).name) })),
     };
   };
 
   // These must be safe to run twice, phones resend when the connection drops
   const change = {
-    // Section and done come along when a removed item is put back
-    add(list, { id, text, section, done }) {
+    // The rest comes along when a removed item is put back
+    add(list, { id, text, section, done, by }, me) {
       const valid = validText(text);
-      addItem.run(id, list, valid, sections.includes(section) ? section : sectionFor(valid), done === true ? 1 : 0);
+      addItem.run(id, list, valid, sections.includes(section) ? section : sectionFor(valid), done === true ? 1 : 0, typeof by === 'string' ? by : null, me);
       if (countItems.get(list).n > MAX_ITEMS) throw new Refused(400, 'list_full');
     },
     done: (list, { id, done }) => setDone.run(done === true ? 1 : 0, id, list),
@@ -236,7 +239,7 @@ export function listRoutes(db, sections, guess) {
             if (!Object.hasOwn(change, one?.do) || typeof one.id !== 'string' || !/^[\w-]{10,40}$/.test(one.id)) {
               throw new Refused(400, 'bad_request');
             }
-            change[one.do](id, one);
+            change[one.do](id, one, ctx.user.id);
           }
           touch.run(id);
         });

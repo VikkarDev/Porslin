@@ -3,8 +3,8 @@ import { cookingPage } from './cooking.js';
 import { addCosts, costLine, ingredientPricesPage, oneOfEach } from './costs.js';
 import { amountText, parseIngredient } from './ingredients.js';
 import { addToListPage } from './lists.js';
-import { allRecipes, draftKeyFor, keyFor, loadPrices, pricesNow, recipesChanged, showRecipesKept } from './offline.js';
-import { api, confirmSection, count, errorText, field, fill, form, h, icon, keepScreenOn, language, leaveTo, money, portionsRow, printButton, say, searchField, searchText, t, tick, wordsIn } from './page.js';
+import { allRecipes, draftKeyFor, drawNew, keyFor, loadPrices, onNews, pricesNow, recipesChanged, showOffline, showRecipesKept } from './offline.js';
+import { api, confirmSection, count, errorText, field, fill, form, h, icon, language, leaveTo, money, portionsRow, printButton, say, screenSwitch, searchField, searchText, t, tick, wordsIn } from './page.js';
 import { costsIn } from './prices.js';
 import { planPage } from './week.js';
 
@@ -13,9 +13,7 @@ export async function showRecipes(main, id, action, detail) {
     if (id === 'new') formPage(main, null, await knownTags());
     else if (!id || !['edit', 'list', 'plan', 'prices'].includes(action)) {
       const newPrices = id && loadPrices();
-      const online = await showRecipesKept(Number(id), (found) => {
-        // Not while someone is searching or pressing buttons
-        if (!main.isConnected || main.contains(document.activeElement)) return;
+      const draw = drawNew((found) => {
         main.replaceChildren();
         if (!id) listPage(main, found);
         else if (action === 'cook' && stepsOf(found).length) {
@@ -23,7 +21,16 @@ export async function showRecipes(main, id, action, detail) {
           cookingPage(main, found, stepsOf(found), ingredients, (Number(detail) || found.portions) / found.portions);
         } else recipePage(main, found, newPrices);
       });
-      if (!online) main.querySelector(id ? '.portions' : '[type=search]')?.before(h('p', { class: 'help offline', role: 'status' }, t.offline));
+      const load = async () => {
+        const online = await showRecipesKept(Number(id), (found) => {
+          // Not while someone is searching, choosing tags or pressing buttons
+          if (main.isConnected && !main.contains(document.activeElement) && !main.querySelector('.tags [aria-expanded=true]')) draw(found);
+        });
+        showOffline(main, !online, (note) => main.querySelector(id ? '.portions' : '[type=search]')?.before(note));
+      };
+      await load();
+      // Nothing may move while cooking
+      if (action !== 'cook') onNews(main, load);
     } else {
       const { recipe } = await api('GET', `recipes/${Number(id)}`);
       if (action === 'edit') formPage(main, recipe, await knownTags());
@@ -237,18 +244,6 @@ function tagTools(tag) {
   return box;
 }
 
-function screenSwitch() {
-  const box = tick({ role: 'switch', onchange: () => update() });
-  const update = keepScreenOn(
-    () => box.checked,
-    () => {
-      box.checked = false;
-      say(t.screenFailed);
-    },
-  );
-  return h('label', { class: 'switch' }, t.screenOn, box);
-}
-
 // Makes rows that are crossed off with a tap. Kept so a phone that reloads the app
 // doesn't lose the place, but not until the next time someone cooks.
 const COOKING = 6 * 60 * 60 * 1000;
@@ -328,8 +323,7 @@ function recipePage(main, recipe, newPrices) {
       // Recipes kept on the phone by an older version don't have `makes`
       portionsRow(t[recipe.makes ?? 'portions'], recipe.portions, show),
       cost,
-      // Phones and tablets, a computer's screen stays on anyway
-      navigator.wakeLock && matchMedia('(pointer: coarse)').matches && screenSwitch(),
+      screenSwitch(),
       steps.length && cook,
       h('div', { class: 'buttons both' }, parsed.length ? toList : null, h('a', { class: 'button', href: `#recipes/${recipe.id}/plan` }, t.plan)),
       parsed.length && h('section', {}, h('h2', {}, t.ingredients), ingredients),

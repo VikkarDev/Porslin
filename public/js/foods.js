@@ -80,6 +80,21 @@ const foods = new Map(
 
 export const foodCalled = (name) => foods.get(name);
 
+// Names that go on with what's typed, those that start with it first. The first names matter most.
+export function suggest(typed, names, onList, most = 4) {
+  const small = (name) => name.normalize('NFC').toLowerCase();
+  // "onion" and "onions" are the same, but not "yellow onion"
+  const key = (name) => `${foods.get(small(name))?.name ?? small(name)} ${name.split(' ').length}`;
+  const start = small(typed);
+  if (start.length < 2) return [];
+  const taken = new Set(onList.map(key));
+  const starts = (name) => small(name).startsWith(start);
+  const inside = names.filter((name) => ` ${small(name)}`.includes(` ${start}`));
+  return [...inside.filter(starts), ...inside.filter((name) => !starts(name))]
+    .filter((name) => !taken.has(key(name)) && taken.add(key(name)))
+    .slice(0, most);
+}
+
 // From the tap
 const WATER = new Set(
   'vatten, kallt vatten, varmt vatten, ljummet vatten, fingervarmt vatten, kokande vatten, vann, kaldt vann, varmt vann, lunkent vann, kokende vann, water, cold water, warm water, hot water, lukewarm water, boiling water'.split(', '),

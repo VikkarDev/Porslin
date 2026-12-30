@@ -57,6 +57,20 @@ test('changes from two people are all kept, and sending one twice is harmless', 
   assert.deepEqual(names(await Kim('GET', `lists/${id}`)).sort(), ['bread', 'eggs']);
 });
 
+test('an item says who added it, but not for your own', async (t) => {
+  const site = await fresh(t);
+  const { Kim } = await family(site, 'Kim');
+  const { id } = await site.admin('POST', 'lists', { name: 'Week', members: [Kim.id] });
+  const milk = add('milk');
+  assert.equal((await Kim('POST', `lists/${id}/changes`, { changes: [milk] })).items[0].by, null);
+  const by = async () => (await site.admin('GET', `lists/${id}`)).items[0].by;
+  assert.equal(await by(), 'Kim');
+  await site.admin('POST', `lists/${id}/changes`, { changes: [{ do: 'text', id: milk.id, text: '2 l milk' }] });
+  assert.equal(await by(), 'Kim', 'changing it is not adding it');
+  await site.admin('DELETE', `users/${Kim.id}`);
+  assert.equal(await by(), null);
+});
+
 test('nobody can change an item through another list', async (t) => {
   const site = await fresh(t);
   const { Kim } = await family(site, 'Kim');
@@ -69,7 +83,7 @@ test('nobody can change an item through another list', async (t) => {
     assert.deepEqual(answer.items, []);
   }
   const [item] = (await site.admin('GET', `lists/${id}`)).items;
-  assert.deepEqual(item, { id: secret.id, text: 'present till Kim', section: 'other', done: false, prices: [] });
+  assert.deepEqual(item, { id: secret.id, text: 'present till Kim', section: 'other', done: false, by: null, prices: [] });
 });
 
 test('a moved item lands in the same section next time', async (t) => {

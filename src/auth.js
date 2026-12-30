@@ -52,7 +52,7 @@ const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 
 export function sessions(db) {
   const insert = db.prepare('INSERT INTO sessions (token_hash, user_id, expires) VALUES (?, ?, ?)');
-  const find = db.prepare(`SELECT users.id, username, admin, language, password, expires
+  const find = db.prepare(`SELECT users.id, username, admin, language, look, password, expires
     FROM sessions JOIN users ON users.id = user_id WHERE token_hash = ? AND expires > ?`);
   const extend = db.prepare('UPDATE sessions SET expires = ? WHERE token_hash = ?');
   const removeOne = db.prepare('DELETE FROM sessions WHERE token_hash = ?');

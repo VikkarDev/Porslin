@@ -2,8 +2,8 @@
 import { addCosts, costLine, ingredientPricesPage, oneOfEach } from './costs.js';
 import { addDays, mondayOf, today, weekNumber } from './dates.js';
 import { addToListPage } from './lists.js';
-import { allRecipes, forget, loadPrices, pricesNow, showKept } from './offline.js';
-import { api, count, errorText, field, fill, form, h, language, leaveTo, money, picker, printButton, say, searchField, searchText, t, wordsIn } from './page.js';
+import { allRecipes, drawNew, forget, loadPrices, onNews, pricesNow, showKept, showOffline } from './offline.js';
+import { api, count, errorText, field, fill, form, h, language, leaveTo, money, notice, picker, printButton, say, searchField, searchText, t, wordsIn } from './page.js';
 import { costsIn } from './prices.js';
 import { swipe } from './swipe.js';
 
@@ -29,6 +29,24 @@ const weekName = (monday) => fill(t.weekNumber, { n: weekNumber(monday) });
 const timesFor = ({ portions, makes }, eaten) => (makes === 'pieces' ? 1 : eaten / portions);
 // Also how many the week was last added to a list for
 const usualPortions = () => Number(localStorage.getItem('portions')) || 4;
+
+let saving = false;
+// One at a time, or the first dish could arrive last and win
+async function saveMeal(meal) {
+  if (saving) return;
+  saving = true;
+  const page = location.hash;
+  const slow = setTimeout(() => say(t.saving), 400);
+  try {
+    await api('POST', 'week', meal);
+    if (location.hash === page) leaveTo(`week/${mondayOf(meal.day)}`);
+  } finally {
+    clearTimeout(slow);
+    if (notice.textContent === t.saving) say('');
+    saving = false;
+  }
+}
+
 const load = async (monday) => (await api('GET', `week?from=${monday}`)).meals;
 
 // The biggest text that keeps the week on one printed page.
@@ -47,18 +65,17 @@ async function weekPage(main, day) {
     let shown;
     const answer = await showKept(`week ${monday}`, `week?from=${monday}`, ({ meals }) => {
       shown = meals;
-      paint(monday, meals);
+      paint([monday, meals, today(), pricesNow()]);
     });
-    newPrices.then((changed) => changed && main.isConnected && paint(monday, shown));
-    if (!answer && !main.querySelector('.offline')) main.firstChild.after(h('p', { class: 'help offline', role: 'status' }, t.offline));
+    newPrices.then((changed) => changed && main.isConnected && paint([monday, shown, today(), pricesNow()]));
+    showOffline(main, !answer, (note) => main.firstChild.after(note));
     const lastWeek = addDays(mondayOf(today()), -7);
     forget((key) => key.startsWith('week ') && key < `week ${lastWeek}`);
   }
 
-  function paint(monday, meals) {
+  const paint = drawNew(([monday, meals, , known]) => {
     if (main.isConnected) document.title = `${weekName(monday)} – Porslin`;
     const arrow = (days, name, label) => h('a', { class: `button round ${name}`, href: `#week/${addDays(monday, days)}`, 'aria-label': label });
-    const known = pricesNow();
     const costs = new Map(meals.filter(({ recipe }) => recipe).map((meal) => [meal, costsIn(meal.ingredients, known)]));
     const total = addCosts([...costs].map(([meal, own]) => costOfMeal(meal, own)));
     const missing = missingIn([...costs.values()].flat());
@@ -80,8 +97,9 @@ async function weekPage(main, day) {
       ...(meals.some(({ recipe }) => recipe) ? [h('a', { class: 'button main wide', href: `#week/${monday}/list` }, t.weekToList)] : []),
       printButton(),
     );
-  }
+  });
   await draw();
+  onNews(main, draw);
   const go = (days) => () => (location.hash = `week/${addDays(mondayOf(day || today()), days)}`);
   swipe(main, { left: go(7), right: go(-7) });
 
@@ -150,10 +168,7 @@ async function mealPage(main, day, meal) {
   const now = meals.find((one) => one.day === day && one.meal === meal);
   recipes.sort((a, b) => a.title.localeCompare(b.title, language));
 
-  const save = async (dish) => {
-    await api('POST', 'week', { day, meal, ...dish });
-    leaveTo(`week/${monday}`);
-  };
+  const save = (dish) => saveMeal({ day, meal, ...dish });
   const buttons = recipes.map(({ id, title, ingredients, tags }) => ({
     text: searchText({ title, ingredients, tags }),
     row: h(
@@ -226,10 +241,7 @@ export async function planPage(main, recipe, meal = 'dinner') {
   const now = today();
   const mondays = [mondayOf(now), addDays(mondayOf(now), 7)];
   const meals = (await Promise.all(mondays.map(load))).flat();
-  const save = async (day) => {
-    await api('POST', 'week', { day, meal, recipe: recipe.id });
-    leaveTo(`week/${mondayOf(day)}`);
-  };
+  const save = (day) => saveMeal({ day, meal, recipe: recipe.id });
   const dayButton = (day) => {
     const name = show({ weekday: 'long', day: 'numeric', month: 'long' }).format(Date.parse(day));
     const taken = meals.find((one) => one.day === day && one.meal === meal);
