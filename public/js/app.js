@@ -139,15 +139,15 @@ function loggedOut() {
 }
 
 async function sendWaiting() {
-  if (!user || document.hidden) return;
+  if (!t || !user || document.hidden) return;
   const refused = await syncAll().catch(() => null);
   if (refused) say(errorText(refused));
 }
 setInterval(sendWaiting, 30_000);
 
 function lookForNews() {
-  // An open list asks for itself
-  if (user && !document.hidden && !/^#lists\/\d+$/.test(location.hash)) askNews();
+  // An open list asks for itself. Without texts the page can't be drawn yet.
+  if (t && user && !document.hidden && !/^#lists\/\d+$/.test(location.hash)) askNews();
 }
 setInterval(lookForNews, 3000);
 document.addEventListener('visibilitychange', lookForNews);
